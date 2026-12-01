@@ -1,20 +1,36 @@
 import { api,button,content,el,hue,modal,node,pref,query,readPref,download,message,token } from './ui.ts'
 import type {Capture,Frame} from './model.ts'
 import {graph,tint} from './plot.ts'
-type Point={seq:number;name:string;t:number;value:number;unit:string}
+import {SerialDashboard,type SerialPoint} from './serial-dashboard.ts'
+type Point=SerialPoint&{seq:number;source?:'serial'}
 type Channel={id:string;name:string;unit:string;i:number;field:'q'|'v'|'sdk'}
 export class DebugView{
  private scope='';private seq=0;private history:Point[]=[];private sdk=new Map<string,Point>();private frozen=false
  private selection=new Set<string>();private explicit=false;private tab='traces';private signature?:string;private logs:{t:string;msg:string}[]=[]
  private interval=0;private pending=false;private filter='';private inputTab='';capture?:Capture;index=0
  private generation=0;private clearing=false
+ private serialHistory:SerialPoint[]=[];private serialLatest=new Map<string,SerialPoint>()
+ private monitorOpen=false
+ onSerialConnect=()=>{}
+ private serial=new SerialDashboard(()=>this.onSerialConnect())
  private source?:Capture;private sourceIndex=0;private clearedThrough?:Frame;private frameOffset=0
- constructor(readonly seek:(index:number)=>void){for(const b of document.querySelectorAll<HTMLButtonElement>('[data-debug]'))b.onclick=()=>{this.tab=b.dataset.debug!;this.filter='';this.inputTab='';this.signature=undefined;this.paint()};el('channels-button').onclick=()=>this.channelsDialog()}
- setProject(folder:string){this.generation++;this.clearing=false;this.scope=folder;this.seq=0;this.history=[];this.sdk.clear();this.logs=[];this.frozen=false;this.source=undefined;this.sourceIndex=0;this.clearedThrough=undefined;this.frameOffset=0;this.capture=undefined;this.index=0;this.signature=undefined;const selected=readPref<string[]|null>('channels.'+folder,null);this.explicit=selected!==null;this.selection=new Set(selected||[]);clearInterval(this.interval);this.interval=window.setInterval(()=>void this.poll(),500);this.log('Workspace opened');void this.poll()}
- async poll(){if(this.pending||this.clearing||this.frozen||document.hidden||!this.scope)return;this.pending=true;const scope=this.scope,generation=this.generation
- try{const d=await api<{samples:Point[];channels:Point[];cursor:number;dropped:number}>(query('telemetry',{folder:scope,after:String(this.seq)}));if(generation!==this.generation)return
- if(d.samples.length||d.cursor!==this.seq){if(d.cursor<this.seq){this.history=[];this.sdk.clear()}this.seq=d.cursor;this.history=this.history.concat(d.samples).slice(-4096);for(const p of d.channels)this.sdk.set(p.name,p)
- if(d.dropped)this.log(d.dropped+' SDK samples fell outside the retained window');this.paint()}}
+ constructor(readonly seek:(index:number)=>void){for(const b of document.querySelectorAll<HTMLButtonElement>('[data-debug]'))b.onclick=()=>this.show(b.dataset.debug!);el('channels-button').onclick=()=>this.channelsDialog()}
+ show(tab:string){this.tab=tab;this.filter='';this.inputTab='';this.signature=undefined;this.paint()}
+ serialMonitor(open:boolean){this.monitorOpen=open;this.paint()}
+ private resetSerial(){this.serialHistory=[];this.serialLatest=new Map();this.serial.reset()}
+ setProject(folder:string){this.generation++;this.clearing=false;this.scope=folder;this.seq=0;this.history=[];this.sdk.clear();this.monitorOpen=false;this.resetSerial();this.logs=[];this.frozen=false;this.source=undefined;this.sourceIndex=0;this.clearedThrough=undefined;this.frameOffset=0;this.capture=undefined;this.index=0;this.signature=undefined;const selected=readPref<string[]|null>('channels.'+folder,null);this.explicit=selected!==null;this.selection=new Set(selected||[]);clearInterval(this.interval);this.interval=window.setInterval(()=>void this.poll(),330);this.log('Workspace opened');void this.poll()}
+ async poll(){if(this.pending||this.clearing||document.hidden||!this.scope)return;this.pending=true;const scope=this.scope,generation=this.generation
+ try{const d=await api<{samples:Point[];channels:Point[];cursor:number;dropped:number;serialMonitor?:boolean}>(query('telemetry',{folder:scope,after:String(this.seq)}));if(generation!==this.generation)return
+ const monitorChanged=this.monitorOpen!==Boolean(d.serialMonitor)
+ this.monitorOpen=Boolean(d.serialMonitor)
+ if(d.samples.length||d.cursor!==this.seq){
+  if(d.cursor<this.seq){this.history=[];this.sdk.clear();this.resetSerial()}
+  const serial=d.samples.filter(p=>p.source==='serial')
+  if(serial.length){this.serialHistory=this.serialHistory.concat(serial).slice(-8192);this.serialLatest=new Map(d.channels.filter(p=>p.source==='serial').map(p=>[p.name,p]))}
+  if(!this.frozen){this.history=this.history.concat(d.samples.filter(p=>p.source!=='serial')).slice(-4096);for(const p of d.channels)if(p.source!=='serial')this.sdk.set(p.name,p)}
+  this.seq=d.cursor
+  if(d.dropped)this.log(d.dropped+' telemetry samples fell outside the retained window');this.paint()}
+ else if(monitorChanged)this.paint()}
  catch(e){if(generation===this.generation&&!this.logs.some(x=>x.msg.includes('SDK unavailable')))this.log('SDK unavailable · '+String(e))}finally{this.pending=false}}
  log(msg:string){this.logs.push({t:new Date().toLocaleTimeString('en-GB'),msg});if(this.logs.length>160)this.logs.shift();if(this.tab==='logs')this.paint()}
  async export(format:'csv'|'mcap'){
@@ -32,7 +48,7 @@ export class DebugView{
   try{
    await api('telemetry/clear',{folder:this.scope})
    if(generation!==this.generation)return
-   this.seq=0;this.history=[];this.sdk.clear();this.signature=undefined
+   this.seq=0;this.history=[];this.sdk.clear();this.resetSerial();this.signature=undefined
    this.clearedThrough=this.source?.frames.at(-1)
    this.update(this.source,this.sourceIndex)
    message('Telemetry cleared.')
@@ -53,9 +69,13 @@ export class DebugView{
  change(c:Channel){if(!this.explicit){this.selection=new Set(this.series().filter(x=>this.active(x)).map(x=>x.id));this.explicit=true}if(this.selection.has(c.id))this.selection.delete(c.id);else this.selection.add(c.id);pref('channels.'+this.scope,[...this.selection]);this.signature=undefined;this.paint()}
  value(c:Channel){return c.field==='sdk'?this.sdk.get(c.name)?.value:this.capture?.frames[this.index]?.[c.field][c.i]}
  channelsDialog(){modal('Telemetry channels');for(const c of this.series()){const input=node('input');input.type='checkbox';input.checked=this.active(c);input.onchange=()=>this.change(c);const row=node('label','','variable-row');row.append(input,node('span',c.name));content.append(row)}
- content.append(button(this.frozen?'Resume SDK stream':'Freeze SDK stream',()=>{this.frozen=!this.frozen;this.channelsDialog()}))}
+ content.append(button(this.frozen?'Resume SDK stream':'Freeze SDK stream',()=>{this.frozen=!this.frozen;if(!this.frozen){this.seq=0;this.history=[];this.sdk.clear();this.serialHistory=[];void this.poll()}this.channelsDialog()}))}
  paint(){const host=el('debug-content');for(const b of document.querySelectorAll<HTMLButtonElement>('[data-debug]'))b.setAttribute('aria-pressed',String(b.dataset.debug===this.tab))
+ const isSerial=this.tab==='serial'
+ el<HTMLButtonElement>('channels-button').hidden=isSerial
+ if(!isSerial)this.serial.unmount()
  if(!host.clientWidth)return
+ if(isSerial){this.serial.paint(host,this.serialHistory,this.serialLatest,this.monitorOpen);return}
  if(this.tab!=='traces'){if(this.inputTab!==this.tab){host.replaceChildren();const search=node('input','','search-line');search.placeholder='Filter '+this.tab+'…';search.setAttribute('aria-label','Filter '+this.tab);search.value=this.filter;search.oninput=()=>{this.filter=search.value;this.paint()};host.append(search,node('div','','records'));this.inputTab=this.tab}const rows=host.querySelector('.records')!;rows.replaceChildren()
  if(this.tab==='logs'){for(const l of [...this.logs].reverse().filter(l=>l.msg.toLowerCase().includes(this.filter.toLowerCase()))){const row=node('div','','log-row');row.append(node('time',l.t),l.msg);rows.append(row)}}else{for(const c of this.series().filter(c=>c.name.toLowerCase().includes(this.filter.toLowerCase()))){const row=node('label','','variable-row'),check=node('input');check.type='checkbox';check.checked=this.active(c);check.onchange=()=>this.change(c);row.append(check,c.name,node('output',(this.value(c)?.toFixed(3)??'—')+' '+c.unit));rows.append(row)}}return}
  this.inputTab='';const channels=this.series().filter(c=>this.active(c));const sig=channels.map(c=>c.id).join('|')

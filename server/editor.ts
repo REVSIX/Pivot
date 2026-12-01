@@ -9,6 +9,8 @@ import { base, editorEnv, editorHome, nvimPath, profile, executable, pythonPath 
 import { inside, relativePath } from './workspace.ts'
 import { ghPath, taskCommand } from './tasks.ts'
 import { telemetryEnv } from './telemetry.ts'
+import { platformioLaunch, platformioPath } from './platformio.ts'
+import { SerialLines, type SerialReading } from './serial-telemetry.ts'
 import { isPalette, isTheme, themes } from '../shared/theme.ts'
 
 type Output = { type: 'ready' } | {type:'exit';code:number} |
@@ -39,9 +41,7 @@ function fileRunner(cwd:string,file:string,embeddedArgs?:string[]):Launch {
 }
 function shell(cwd: string, mode: string | null): Launch {
   if (mode === 'serial') {
-    const command = process.env.PIVOT_PLATFORMIO
-      ? executable('pio', process.env.PIVOT_PLATFORMIO)
-      : executable('pio') || executable('platformio')
+    const command = platformioPath()
     if (!command) throw new Error('Install PlatformIO Core and add pio to PATH to open Serial Monitor.')
     return { command, args: ['device', 'monitor'], cwd }
   }
@@ -84,8 +84,11 @@ export function attachEditor(
   token: string,
   host: () => string,
   dev = false,
+  ingestSerial?: (folder: string, readings: SerialReading[]) => void,
+  serialMonitor?: (folder: string, open: boolean) => void,
 ) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32768, perMessageDeflate: false })
+  let platformBusy = false
   server.on('upgrade', (request, socket, head) => {
     let url: URL
     try {
@@ -110,10 +113,12 @@ export function attachEditor(
       }
       let child: ChildProcess | undefined,
         ready = false,
+        monitoring = false,
         task: string | undefined
       const folder = url.searchParams.get('folder') || '.'
       let cwd: string
       let chain = Promise.resolve()
+      let monitorStop: NodeJS.Timeout | undefined
       const errorText = (err: unknown) =>
         err instanceof Error ? err.message : 'Terminal request failed.'
       function notice(message: string) {
@@ -122,6 +127,7 @@ export function attachEditor(
       }
       ws.on('error', () => ws.terminate())
       ws.on('close', () => {
+        clearTimeout(monitorStop)
         if (child?.connected) child.disconnect()
       })
       async function launch() {
@@ -144,9 +150,15 @@ export function attachEditor(
             throw new Error('Enter script arguments as a JSON array of strings.')
           args=parsed
         }
-        const spec = editor ? nvim(cwd, target, user) :
-          runFile ? fileRunner(cwd,await inside(cwd,runFile,'file'),args) : shell(cwd, mode)
         const launchTask = url.searchParams.get('task')
+        const pio = !editor && url.searchParams.has('pio')
+        const managed = pio || (!editor && !runFile && mode === 'serial')
+        if (pio && (runFile || launchTask || wsl)) throw new Error('PlatformIO requires a dedicated terminal.')
+        const spec = editor ? nvim(cwd, target, user) :
+          runFile ? fileRunner(cwd,await inside(cwd,runFile,'file'),args) :
+          pio ? await platformioLaunch(cwd,url.searchParams) : shell(cwd, mode)
+        monitoring = managed && (pio ? url.searchParams.get('pio') === 'monitor' : mode === 'serial')
+        const lines = monitoring && ingestSerial ? new SerialLines(readings => ingestSerial(folder,readings)) : undefined
         if (!editor && !runFile && launchTask) task = await taskCommand(cwd, launchTask)
         let env: NodeJS.ProcessEnv =
           editor && !user
@@ -174,12 +186,20 @@ export function attachEditor(
             if (key.toLowerCase() === 'path' && key !== 'PATH') delete env[key]
         }
         if (ws.readyState !== WebSocket.OPEN) return
-        child = fork(path.join(base, 'server', 'terminal.ts'), [JSON.stringify(spec)], {
-          cwd: base,
-          env,
-          execArgv: [],
-          stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-        })
+        if (managed && platformBusy) throw new Error('A PlatformIO terminal is active. Wait for it or disconnect the monitor.')
+        if (managed) platformBusy = true
+        try {
+          child = fork(path.join(base, 'server', 'terminal.ts'), [JSON.stringify(spec)], {
+            cwd: base,
+            env,
+            execArgv: [],
+            stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+          })
+        } catch (error) {
+          if (managed) platformBusy = false
+          throw error
+        }
+        let exitCode: number|undefined
         child.on('message', (msg: Output) => {
           if (ws.readyState !== WebSocket.OPEN) return
           if (msg.type === 'error') return ws.close(1011, msg.data.slice(0, 100))
@@ -196,11 +216,13 @@ export function attachEditor(
             return ws.send(JSON.stringify({runResult:result}),{binary:true})
           }
           if (msg.type==='exit'){
+            if (managed) { exitCode=msg.code;return }
             const reason=editor?'Editor exited.':runFile?`Process exited (${msg.code}).`:'Terminal exited.'
             return ws.close(msg.code===0?1000:1011,reason)
           }
           if (msg.type === 'ready') {
             ready = true
+            if (monitoring) serialMonitor?.(folder,true)
             ws.send('ready', { binary: true })
             if (task) child?.send({ type: 'input', data: task + '\r' })
             return
@@ -208,14 +230,21 @@ export function attachEditor(
           if (msg.type === 'data') {
             if (ws.bufferedAmount > 2_097_152)
               return ws.close(1013, 'Terminal output exceeded client buffer.')
+            lines?.push(msg.data)
             ws.send(msg.data)
           }
         })
         child.on('error', () => ws.close(1011, 'Could not start the terminal process.'))
         child.on('close', (code) => {
+          clearTimeout(monitorStop)
+          if (monitoring) serialMonitor?.(folder,false)
           child = undefined
-          if (ws.readyState === WebSocket.OPEN)
-            ws.close(code === 0 ? 1000 : 1011, editor ? 'Editor exited.' : 'Terminal exited.')
+          if (managed) platformBusy = false
+          if (ws.readyState === WebSocket.OPEN) {
+            const result=exitCode??code
+            ws.close(result === 0 ? 1000 : 1011, managed ? `PlatformIO exited (${result??'interrupted'}).` :
+              editor ? 'Editor exited.' : 'Terminal exited.')
+          }
         })
       }
       async function message(raw: Buffer) {
@@ -227,7 +256,12 @@ export function attachEditor(
           ws.close(1003, 'Invalid terminal message.')
           return
         }
-        if (msg.type === 'input' && typeof msg.data === 'string')
+        if (msg.type === 'stop-monitor' && monitoring) {
+          if (monitorStop) return
+          child.send({ type: 'input', data: '\x03' })
+          monitorStop = setTimeout(() => { if (child?.connected) child.disconnect() }, 2500)
+          monitorStop.unref()
+        } else if (msg.type === 'input' && typeof msg.data === 'string')
           child.send({ type: 'input', data: msg.data })
         else if (msg.type === 'resize' && Number.isInteger(msg.cols) && Number.isInteger(msg.rows))
           child.send({

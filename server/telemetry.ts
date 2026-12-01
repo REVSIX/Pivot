@@ -3,8 +3,9 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { base, pythonPath } from '../scripts/runtime.mjs'
 import { Fault } from './workspace.ts'
+import type { SerialReading } from './serial-telemetry.ts'
 
-export interface Point {seq:number; name:string; t:number; value:number; unit:string}
+export interface Point {seq:number; name:string; t:number; value:number; unit:string; source?:'serial'}
 function mcap(samples:Point[]){
   const python=pythonPath()
   if(!python)throw new Fault('Configure the Pivot Python environment to export MCAP.',503)
@@ -34,6 +35,8 @@ const MAX_CHANNELS=128
 class Series {
   private ring=new Array<Point>(CAPACITY)
   private channels=new Map<string,Point>()
+  private serial=new Map<string,Point>()
+  private serialStart?:number
   cursor=0
   add(batch:Omit<Point,'seq'>[]){
     const names=new Set([...this.channels.keys(),...batch.map(p=>p.name)])
@@ -43,11 +46,22 @@ class Series {
       this.ring[(point.seq-1)%CAPACITY]=point;this.channels.set(point.name,point)
     }
   }
+  addSerial(readings:SerialReading[]){
+    const now=performance.now()
+    const t=(now-(this.serialStart??=now))/1000
+    for(const {name,value,unit} of readings){
+      const previous=this.serial.get(name)
+      if(!previous&&this.serial.size>=512)continue
+      const point:Point={seq:++this.cursor,name:'Serial/'+name,value,unit:unit||previous?.unit||'',t,source:'serial'}
+      this.ring[(point.seq-1)%CAPACITY]=point
+      this.serial.set(name,point)
+    }
+  }
   snapshot(after:number){
     const first=Math.max(1,this.cursor-CAPACITY+1)
     const samples:Point[]=[]
     for(let seq=Math.max(first,after+1);seq<=this.cursor;seq++)samples.push(this.ring[(seq-1)%CAPACITY])
-    return {samples,channels:Array.from(this.channels.values()),cursor:this.cursor,dropped:Math.max(0,first-1-after)}
+    return {samples,channels:[...this.channels.values(),...this.serial.values()],cursor:this.cursor,dropped:Math.max(0,first-1-after)}
   }
 }
 function scope(value:unknown){
@@ -63,21 +77,26 @@ function points(value:unknown):Omit<Point,'seq'>[]{
     return {name:p.name,t:p.t,value:p.value,unit:p.unit}
   })
 }
-export function telemetryRoutes(){
+export function createTelemetry(){
   const router=Router(), scopes=new Map<string,Series>()
+  let monitoredFolder: string|undefined
+  function remember(key:string,series:Series){
+    // Reads do not keep abandoned project scopes alive.
+    scopes.delete(key);scopes.set(key,series)
+    if(scopes.size>8)scopes.delete(scopes.keys().next().value!)
+  }
   router.get('/telemetry',(req,res)=>{
     const key=scope(req.query.folder??'.'),after=Number(req.query.after??0)
     if(!Number.isSafeInteger(after)||after<0)throw new Fault('Invalid telemetry cursor.')
     const series=scopes.get(key)
-    res.json(series?series.snapshot(after>series.cursor?0:after):{samples:[],channels:[],cursor:0,dropped:0})
+    const state=series?series.snapshot(after>series.cursor?0:after):{samples:[],channels:[],cursor:0,dropped:0}
+    res.json({...state,serialMonitor:monitoredFolder===key})
   })
   router.post('/telemetry',(req,res)=>{
     const key=scope(req.body?.folder), batch=points(req.body?.samples)
     const series=scopes.get(key)??new Series()
     series.add(batch)
-    // Retain at most eight active project scopes. Reads do not keep abandoned scopes alive.
-    scopes.delete(key);scopes.set(key,series)
-    if(scopes.size>8)scopes.delete(scopes.keys().next().value!)
+    remember(key,series)
     res.json({cursor:series.cursor,count:batch.length})
   })
   router.post('/telemetry/clear',(req,res)=>{
@@ -94,8 +113,19 @@ export function telemetryRoutes(){
       .type(format==='csv'?'text/csv':'application/octet-stream')
       .set('X-Pivot-Samples',String(samples.length)).send(data)
   })
-  return router
+  return {router,serialMonitor(folder: string, open: boolean){
+    if(open)monitoredFolder=folder
+    else if(monitoredFolder===folder)monitoredFolder=undefined
+  },ingestSerial(folder:string,readings:SerialReading[]){
+    // Directory browsing also permits a few special dotfolders which have no telemetry scope.
+    let key:string
+    try { key=scope(folder) } catch { return }
+    const series=scopes.get(key)??new Series()
+    series.addSerial(readings)
+    remember(key,series)
+  }}
 }
+export function telemetryRoutes(){return createTelemetry().router}
 export function telemetryEnv(folder:string,host:string,token:string,python=pythonPath()){
   const sdk=path.join(base,'telemetry'), bins=[path.join(sdk,'bin')]
   if(python)bins.push(path.dirname(python))
