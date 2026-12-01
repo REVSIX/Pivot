@@ -26,15 +26,23 @@ namespace PivotDesktop {
             Application.SetCompatibleTextRenderingDefault(false);
             try {
                 string app = Path.GetFullPath(Option(args,"--app") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app"));
-                string profile = Path.GetFullPath(Environment.GetEnvironmentVariable("PIVOT_DESKTOP_PROFILE") ??
+                string profile = Path.GetFullPath(Option(args,"--profile") ?? Environment.GetEnvironmentVariable("PIVOT_DESKTOP_PROFILE") ??
                     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Pivot","user"));
                 Directory.CreateDirectory(profile);
                 string mutexName;
-                using(var hash=SHA256.Create()) mutexName="Local\\PivotDesktop-"+BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(profile.ToUpperInvariant()))).Substring(0,32);
-                bool first;
-                using(var mutex=new Mutex(true,mutexName,out first)) {
-                    if (!first) { MessageBox.Show("Pivot is already running for this profile.","Pivot"); return; }
-                    Application.Run(new MainWindow(app,profile,Option(args,"--root")));
+                string profileKey=profile.TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
+                using(var hash=SHA256.Create()) mutexName="Local\\PivotDesktop-"+BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(profileKey))).Substring(0,32);
+                // The first slot keeps the lock name and storage used by earlier releases.
+                for(int slot=0; ; slot++) {
+                    bool available;
+                    using(var lease=new Mutex(false,slot==0?mutexName:mutexName+"-"+slot,out available)) {
+                        if(!available) continue;
+                        string state=slot==0?profile:Path.Combine(profile,"windows",slot.ToString());
+                        Directory.CreateDirectory(state);
+                        using(var window=new MainWindow(app,profile,state,mutexName,Option(args,"--root")))
+                            Application.Run(window);
+                        break;
+                    }
                 }
             } catch(Exception ex) {
                 MessageBox.Show(ex.Message,"Pivot startup",MessageBoxButtons.OK,MessageBoxIcon.Error);
@@ -75,7 +83,7 @@ namespace PivotDesktop {
 
     internal sealed class MainWindow : Form {
         readonly WebView2 web = new WebView2();
-        readonly string app,profile,prefs,demo;
+        readonly string app,state,prefs,demo;
         readonly Label message = new Label();
         string root,origin;
         int port;
@@ -87,18 +95,25 @@ namespace PivotDesktop {
         Process service;
         ProcessJob job;
 
-        public MainWindow(string app,string profile,string selectedRoot) {
-            this.app=app; this.profile=profile; prefs=Path.Combine(profile,"window.xml");
+        public MainWindow(string app,string profile,string state,string mutexName,string selectedRoot) {
+            this.app=app; this.state=state; prefs=Path.Combine(state,"window.xml");
             if(!File.Exists(Path.Combine(app,"desktop","service.ts"))) throw new FileNotFoundException("Cannot locate the Pivot application at "+app);
             Text="Pivot"; BackColor=Color.FromArgb(21,22,33);
             ClientSize=new Size(1440,868); MinimumSize=new Size(800,520); StartPosition=FormStartPosition.CenterScreen;
             var iconPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"pivot.ico");
             if(File.Exists(iconPath)) Icon=new Icon(iconPath);
-            var saved=File.Exists(prefs)?XElement.Load(prefs):new XElement("window");
+            var saved=ReadWindow(prefs);
             var projects=Path.Combine(profile,"projects");
             demo=Path.Combine(projects,"pendulum");
-            if(!Directory.Exists(demo)) ProvisionDemo(projects);
+            if(!Directory.Exists(demo)) {
+                using(var setup=new Mutex(false,mutexName+"-demo")) {
+                    try { setup.WaitOne(); } catch(AbandonedMutexException) { /* The previous initializer exited. */ }
+                    try { if(!Directory.Exists(demo)) ProvisionDemo(projects); }
+                    finally { setup.ReleaseMutex(); }
+                }
+            }
             root=selectedRoot ?? (string)saved.Element("root");
+            if(root==null && state!=profile) root=(string)ReadWindow(Path.Combine(profile,"window.xml")).Element("root");
             if(selectedRoot!=null && !Directory.Exists(selectedRoot)) throw new DirectoryNotFoundException("Workspace does not exist: "+selectedRoot);
             if(String.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) root=projects;
             root=Path.GetFullPath(root);
@@ -113,6 +128,12 @@ namespace PivotDesktop {
             FormClosing+=OnClosing;
             FormClosed+=delegate { StopService(); web.Dispose(); };
         }
+        static XElement ReadWindow(string path) {
+            try {
+                using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                    return XElement.Load(input);
+            } catch(FileNotFoundException) { return new XElement("window"); }
+        }
         void ProvisionDemo(string projects) {
             Directory.CreateDirectory(projects);
             string temp=Path.Combine(projects,".new-"+Guid.NewGuid().ToString("N"));
@@ -123,7 +144,7 @@ namespace PivotDesktop {
                 Git(temp,"init --template= --quiet -b main");
                 Git(temp,"add -- .");
                 Git(temp,"-c user.name=\"Pivot contributors\" -c user.email=pivot@localhost commit --quiet -m \"Start pendulum workspace\"");
-            } catch(Exception ex) { File.WriteAllText(Path.Combine(profile,"demo-git.txt"),ex.Message); }
+            } catch(Exception ex) { File.WriteAllText(Path.Combine(state,"demo-git.txt"),ex.Message); }
             Directory.Move(temp,demo);
         }
         static void CopyExample(string source,string destination) {
@@ -158,7 +179,7 @@ namespace PivotDesktop {
             if(File.Exists(prefs)) File.Replace(tmp,prefs,null); else File.Move(tmp,prefs);
         }
         async Task Initialize() {
-            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(profile,"WebView2"));
+            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(state,"WebView2"));
             await web.EnsureCoreWebView2Async(env);
             var core=web.CoreWebView2;
             core.Settings.AreBrowserAcceleratorKeysEnabled=false;
@@ -259,7 +280,7 @@ namespace PivotDesktop {
         void Fail(Exception ex) {
             message.Text="Pivot could not start.\n\n"+ex.GetBaseException().Message+"\n\nCheck the desktop setup instructions.";message.Visible=true;
             message.BringToFront();
-            File.WriteAllText(Path.Combine(profile,"startup-error.txt"),ex.ToString());
+            File.WriteAllText(Path.Combine(state,"startup-error.txt"),ex.ToString());
         }
         async Task<bool> ConfirmLeaving() {
             if(web.CoreWebView2==null || String.IsNullOrEmpty(origin)) return true;

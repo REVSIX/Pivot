@@ -20,11 +20,22 @@ input.on('line',async command=>{
   started = true
   try {
     workbench = await createWorkbench({root})
-    workbench.server.once('error',error=>{console.error(error.message); process.exit(1)})
-    workbench.server.listen(Number(portString),'127.0.0.1',()=>{
-      const address=workbench!.server.address()
+    const { server } = workbench
+    let port = Number(portString)
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      if (!server.listening && port > 0 && error.code === 'EADDRINUSE') {
+        port = 0
+        server.listen(port, '127.0.0.1')
+        return
+      }
+      console.error(error.message)
+      process.exit(1)
+    })
+    server.once('listening', () => {
+      const address = server.address()
       if(address && typeof address !== 'string') console.log('PIVOT_READY '+address.port)
     })
+    server.listen(port, '127.0.0.1')
   } catch(error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

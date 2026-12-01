@@ -34,6 +34,27 @@ Pivot embeds `mujoco.viewer.launch_passive()` and the earlier `pivot_viewer.laun
 
 Debug lists up to 48 automatic channels per model under `MuJoCo/`, using simulation time. Set `PIVOT_SIM_HZ` in Pivot’s environment to change the maximum snapshot rate from 20 Hz (range 1–60). `PIVOT_TELEMETRY_OFF=1` disables Debug telemetry while leaving the embedded viewer available. Log application values like controller error, reward, or target position explicitly with `ide_telem.log()`.
 
+## PlatformIO and live serial
+
+1. Open the folder that contains `platformio.ini`. Choose **PlatformIO** from the toolbar or the command palette. Pivot reads the computed configuration from PlatformIO Core, including inherited settings and `default_envs`. The environment, port and optional baud override are saved per project.
+2. Choose **Build** to compile only the selected environment. For serial upload, choose a detected port. USB bootloader and debug-probe environments such as `dfu`, `stlink`, and `teensy-cli` use the target configured by PlatformIO. **Upload** shows the environment and destination before flashing. If Pivot has a monitor running, it stops the monitor before launching the upload. A successful upload offers to reopen the monitor.
+3. Choose **Open serial monitor**. Pivot opens a dedicated terminal and switches to **Debug → Serial**. You can see raw output or send input through **PlatformIO → Terminal output**. Use **Disconnect monitor** to release the port. For monitor-only projects, a selected port and optional baud rate work without a `platformio.ini`.
+
+Every recognized numeric reading appears as a signal card with its latest value, unit and recent history. Search by signal name, change the shared time window, or hover a plot to inspect the same time across cards. **Hold view** freezes the display while capture continues. CSV and MCAP exports include retained serial signals under `Serial/`. Samples use the time they arrived in Pivot. A fast or wide stream may fill the shared 8,192-sample history before the whole selected time window is available. Up to 512 serial channel names can be discovered per project.
+
+The monitor understands newline-terminated text from firmware. These examples cover labeled ADC readings, grouped battery cell voltages and structured output with explicit units.
+
+```text
+GLV: 2204
+Minimum Voltage: 3.7210V, Location of Minimum Voltage: 4
+Cell 8 3.920V  Cell 9 3.910V
+{"signals":{"rpm":1200,"pack":{"voltage":{"value":48.7,"unit":"V"}}}}
+```
+
+Use tabs, commas, or pipes between labeled readings on the same line. Other text is visible in the monitor terminal. A filter that rewrites the output to hex or removes newlines will prevent Pivot from reading the text records. The dashboard reads the serial stream that the firmware emits. Native breakpoints, CAN capture and hardware-in-the-loop protocols use separate interfaces.
+
+Pivot looks for Core in the managed PlatformIO environment and on PATH. Set `PIVOT_PLATFORMIO` to an absolute executable path to use a particular installation. [PlatformIO project configuration](https://docs.platformio.org/en/stable/core/userguide/project/cmd_config.html) · [PlatformIO device monitor](https://docs.platformio.org/en/stable/core/userguide/device/cmd_monitor.html)
+
 ## Project tasks
 
 Available npm scripts are offered by name. A Dockerfile makes a build task available and a Compose configuration makes a Compose task available if the Docker client is installed. The user starts every task explicitly. A Docker daemon must be running when executing Docker tasks. Release scripts are regular project tasks and execute only when selected.
