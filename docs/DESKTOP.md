@@ -50,7 +50,11 @@ npm run build
 & "$env:TEMP\pivot-host\Pivot.exe" --app "$PWD" --root "C:\robot-projects"
 ```
 
-Use `PIVOT_DESKTOP_PROFILE` to select an isolated test profile. For local test automation only, start the host with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9345`. CDP on that port grants access to the running developer session, so leave this variable unset during normal use. The service picks a loopback port on first launch and reuses it to preserve browser-origin state. If another application occupies a saved port, close Pivot and remove only the `port` element from the profile's `window.xml`. Startup diagnostics are saved in `startup-error.txt` there.
+Launch the desktop shortcut again to open another window. In the taskbar, Shift-click the Pivot icon to launch a new window. Each window has its own terminal, local service, and saved workspace. The first window uses the profile's existing settings. Additional windows keep their settings under `windows\1`, `windows\2`, and so on. A new window starts in the first window's saved workspace until you open another folder. Closing one window ends its own jobs.
+
+Use `--profile "C:\path\to\profile"` or set `PIVOT_DESKTOP_PROFILE` to choose a profile. Each window reuses its saved loopback port when available, and the service selects a free port if the saved one is busy. Startup diagnostics appear in `startup-error.txt` beside that window's `window.xml`.
+
+For local test automation only, start the host with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9345`. CDP on that port grants access to the running developer session, so leave this variable unset during normal use.
 
 ## Desktop design and distribution
 
