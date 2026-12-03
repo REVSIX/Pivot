@@ -1,7 +1,7 @@
 import type { Capture } from './model.ts'
 
 type V = number[]
-export type Camera = {mode:'2d'|'3d'; yaw:number; pitch:number; zoom:number; panX:number; panY:number}
+export type Camera = {mode:'2d'|'3d'; yaw:number; pitch:number; zoom:number; panX:number; panY:number; followRoot?:boolean}
 export const createCamera = (mode:Camera['mode']='3d'):Camera => ({mode,yaw:0.43,pitch:0.19,zoom:1,panX:0,panY:0})
 export function bindCamera(c:HTMLCanvasElement,cam:Camera,draw:()=>void) {
   let drag:{id:number;x:number;y:number;pan:boolean}|undefined
@@ -38,6 +38,7 @@ function primitive(type:string,size:V):V[][]{
   }
   if(type==='plane')return []
   if(type==='cylinder')return rings([[0,-h],[r,-h],[r,h],[0,h]])
+  if(type!=='sphere'&&type!=='capsule'&&type!=='ellipsoid')return []
   const capsule=type==='capsule', profiles:number[][]=[]
   for(let j=0;j<=8;j++){
     const a=-Math.PI/2+j*Math.PI/8
@@ -47,7 +48,7 @@ function primitive(type:string,size:V):V[][]{
   const faces=rings(profiles)
   return type==='ellipsoid'?faces.map(face=>face.map(([x,y,z])=>[x,y*size[1]/r,z*size[2]/r])):faces
 }
-type Shape = {meshes:Mesh[]; center:V; radius:number; floor:number}
+type Shape = {meshes:Mesh[]; center:V; radius:number; floor:number; root:number; hasGeometry:boolean}
 const shapes=new WeakMap<Capture,Shape>()
 function shape(run:Capture):Shape {
   let cached=shapes.get(run)
@@ -55,7 +56,8 @@ function shape(run:Capture):Shape {
   const f=run.frames[0]
   const meshes:Mesh[]=(run.geoms??[]).map(geom=>({
     body:geom.body,shade:1,faces:primitive(geom.type,geom.size).map(face=>face.map(v=>add(rot(geom.quat,v),geom.pos)))
-  }))
+  })).filter(mesh=>mesh.faces.length>0)
+  const hasGeometry=meshes.length>0
   const points=f.xyz??f.p.map(([x,z])=>[x,0,z])
   const worldPoints=points.length?points:meshes.flatMap(mesh=>mesh.faces.flat())
   const bounds=worldPoints.length?worldPoints:[[0,0,0]]
@@ -72,7 +74,9 @@ function shape(run:Capture):Shape {
         .map(face=>face.map(v=>rot(q,v)))})
     }
   }
-  cached={meshes,center:mul(add(mins,maxs),.5),radius,floor:mins[2]-radius*.18}
+  const plane=run.geoms?.find(geom=>geom.type==='plane'&&geom.body===-1&&Math.abs(geom.quat[0])>.99999)
+  cached={meshes,center:mul(add(mins,maxs),.5),radius,floor:plane?.pos[2]??mins[2]-radius*.18,
+    root:run.nodes.findIndex(node=>node.parent<0),hasGeometry}
   shapes.set(run,cached)
   return cached
 }
@@ -85,8 +89,10 @@ function rgb(hex:string){
 }
 const shade=(c:V,f:number)=>'rgb('+c.map(v=>Math.round(Math.min(255,Math.max(0,v*f)))).join(',')+')'
 export function drawView(g:CanvasRenderingContext2D,w:number,h:number,run:Capture,index:number,cam:Camera,trace:boolean,showOrigins=false){
-  const {radius:r,center,floor,meshes}=shape(run), f=run.frames[index]
+  const {radius:r,center:initialCenter,floor,meshes,root,hasGeometry}=shape(run), f=run.frames[index]
   const pos=f.xyz??f.p.map(([x,z])=>[x,0,z])
+  const currentRoot=cam.followRoot?pos[root]:undefined
+  const center=currentRoot?[currentRoot[0],currentRoot[1],initialCenter[2]]:initialCenter
   const yaw=cam.mode==='2d'?0:cam.yaw,pitch=cam.mode==='2d'?0:cam.pitch
   const right=[Math.cos(yaw),-Math.sin(yaw),0],eye=[Math.sin(yaw)*Math.cos(pitch),Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch)]
   const up=cross(right,eye), distance=3.85*r,scale=Math.min(w*.44,h*.39)/r*cam.zoom
@@ -98,10 +104,13 @@ export function drawView(g:CanvasRenderingContext2D,w:number,h:number,run:Captur
   g.fillStyle=panel;g.fillRect(0,0,w,h)
   if(cam.mode==='3d'){
     const c=r*.62
+    const origin=cam.followRoot?[Math.floor(center[0]/c)*c,Math.floor(center[1]/c)*c]:center
     for(let j=-7;j<8;j++)for(let i=-7;i<8;i++){
-      const points=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([x,y])=>[center[0]+x*c,center[1]+y*c,floor])
+      const points=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([x,y])=>[origin[0]+x*c,origin[1]+y*c,floor])
       if(points.some(p=>dot(sub(p,center),eye)>distance*.81))continue
-      poly(points.map(project),shade((i+j)%2===0?floorA:floorB,Math.max(.55,1-.055*Math.hypot(i,j))))
+      const shift=cam.followRoot?Math.round((origin[0]+origin[1])/c):0
+      const dark=(i+j+shift)%2===0
+      poly(points.map(project),shade(dark?floorA:floorB,Math.max(.55,1-.055*Math.hypot(i,j))))
     }
   }else{
     g.strokeStyle=color('--grid','#2e3145');g.lineWidth=.65;g.beginPath()
@@ -127,6 +136,7 @@ export function drawView(g:CanvasRenderingContext2D,w:number,h:number,run:Captur
     const ink=palette[Math.max(0,mesh.tintBody??mesh.body)%2]
     for(const face of mesh.faces){
       const world=face.map(v=>add(q?rot(q,v):v,origin)), screen=world.map(project)
+      if(cam.followRoot&&cam.mode==='3d'&&screen.some(point=>point[2]>distance*.84))continue
       const normal=cross(sub(world[2],world[0]),sub(world[3],world[1]))
       const length=Math.hypot(...normal)
       if(length<1e-12)continue
@@ -138,7 +148,7 @@ export function drawView(g:CanvasRenderingContext2D,w:number,h:number,run:Captur
   }
   faces.sort((a,b)=>a.depth-b.depth);for(const face of faces)poly(face.screen,face.fill,true)
   // Historical captures without compiled primitive metadata still show a body skeleton.
-  if(!meshes.length){g.lineCap='round';g.lineWidth=5;run.nodes.forEach((n,i)=>{if(n.parent<0)return
+  if(!hasGeometry){g.lineCap='round';g.lineWidth=5;run.nodes.forEach((n,i)=>{if(n.parent<0)return
     const a=project(pos[i]),b=project(pos[n.parent]);g.strokeStyle=shade(palette[n.parent%2],1)
     g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()})}
   g.lineCap='round';g.lineWidth=1.4;g.font='9px monospace'

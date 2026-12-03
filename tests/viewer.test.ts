@@ -29,6 +29,26 @@ test('hiding body origins preserves native geometry and can be reversed on a cac
     assert.ok(visible.length>hidden.length,'origin bearings add visible polygons')
     assert.deepEqual(render(false),hidden,'toggling off must work after the capture is cached')
     assert.deepEqual(render(true),visible,'toggling on must restore the same drawing')
+
+    const moving:Capture={
+      ...capture,
+      geoms:[
+        {body:0,type:'box',pos:[0,0,0],quat:[1,0,0,0],size:[.3,.2,.1]},
+        {body:0,type:'mesh',pos:[0,0,0],quat:[1,0,0,0],size:[2,2,2]},
+      ],
+      frames:[capture.frames[0],{...capture.frames[0],t:1,p:[[4,0]],xyz:[[4,0,0]]}],
+    }
+    polygons=[]
+    camera.followRoot=true
+    drawView(context,800,600,moving,0,camera,false)
+    const atOrigin=polygons
+    polygons=[]
+    drawView(context,800,600,{...moving,geoms:moving.geoms!.slice(0,1)},0,camera,false)
+    assert.deepEqual(atOrigin,polygons,'embedded mesh metadata must not draw a substitute sphere')
+    polygons=[]
+    drawView(context,800,600,moving,1,camera,false)
+    const rounded=(faces:number[][][])=>faces.map(face=>face.map(point=>point.map(value=>Math.round(value*1000))))
+    assert.deepEqual(rounded(polygons),rounded(atOrigin),'following the root keeps its geometry centered after translation')
   }finally{
     globalThis.getComputedStyle=originalStyle
     globalThis.document=originalDocument
