@@ -1,6 +1,7 @@
 """Write the current SDK telemetry snapshot as MCAP on standard output."""
 
 from decimal import Decimal
+from io import BytesIO
 import json
 import sys
 
@@ -22,7 +23,9 @@ def main():
         }
         records.append((nanoseconds, payload))
 
-    writer = Writer(sys.stdout.buffer, compression=CompressionType.NONE, enable_data_crcs=True)
+    # Keep a seekable output while the writer builds the chunk and summary offsets.
+    output = BytesIO()
+    writer = Writer(output, compression=CompressionType.NONE, enable_data_crcs=True)
     writer.start(library="pivot")
     schema = writer.register_schema(
         "PivotTelemetryPoint",
@@ -34,6 +37,7 @@ def main():
     for timestamp, payload in sorted(records, key=lambda record: record[0]):
         writer.add_message(channel, timestamp, json.dumps(payload, separators=(",", ":")).encode(), timestamp)
     writer.finish()
+    sys.stdout.buffer.write(output.getbuffer())
 
 
 if __name__ == "__main__":
