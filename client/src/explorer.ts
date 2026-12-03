@@ -42,7 +42,7 @@ export class Explorer{
    }
    if(truncated)out.append(node('p','Directory listing limited.','hint'))
   }
-  const rootLabel=folder==='.'?this.project.rootName:folder.split('/').at(-1)!
+  const rootLabel=this.rootLabel
   const root=this.row({name:rootLabel,path:'.',kind:'directory'},()=>this.toggle('.'));root.append(glyph('arrow','arrow'+(this.expanded.has('.')?' open':'')),glyph('folder','dir-icon'),node('strong',rootLabel,'name'));this.dropTarget(root,'.');out.append(root)
   if(this.expanded.has('.'))await expand('.',1)
   if(rev===this.revision){
@@ -69,6 +69,7 @@ export class Explorer{
   return row
  }
  private rows(){return Array.from(el('tree').querySelectorAll<HTMLButtonElement>('[data-file]'))}
+ private get rootLabel(){return this.project.folder==='.'?this.project.rootName:this.project.folder.split('/').at(-1)!}
  private choose(entry:Entry){this.target=entry;this.paintSelection()}
  private get destination(){return !this.target?'.':this.target.kind==='directory'?this.target.path:parentFolder(this.target.path)}
  private paintSelection(){
@@ -145,7 +146,7 @@ export class Explorer{
  select(file:string){this.selected=file;this.paintSelection()}
  create(kind:Entry['kind'],folder=this.destination){
   const isFile=kind==='file',label=isFile?'New File':'New Folder'
-  const destination=folder==='.'?this.project.rootName:folder
+  const destination=folder==='.'?this.rootLabel:folder
   promptText(label,(isFile?'File':'Folder')+' name in '+destination,'',async name=>{
    const path=inFolder(folder,entryName(name))
    await api('file',{action:isFile?'create':'mkdir',path,folder:this.project.folder})
@@ -184,7 +185,7 @@ export class Explorer{
   return actions
  }
  files(){
-  const entry=this.target??{name:this.project.rootName,path:'.',kind:'directory'}
+  const entry=this.target??{name:this.rootLabel,path:'.',kind:'directory'}
   const actions=this.fileActions(entry)
   if(entry.kind==='file')actions.unshift({label:'New File',do:()=>this.create('file')},{label:'New Folder',do:()=>this.create('directory')})
   choices('File operations · '+entry.name,actions)
