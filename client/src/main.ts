@@ -287,6 +287,8 @@ function palette(){
   ...modeActions,...layoutActions,...(explorer?.gitActions()||[]),
   {label:'Open project folder',do:()=>browse()},
   {label:'Find file in project',do:()=>explorer?.find()},
+  {label:'New File · Create file',do:()=>explorer?.create('file')},
+  {label:'New Folder · New Directory',do:()=>explorer?.create('directory')},
   {label:'File operations · create, rename, delete, reveal',do:()=>explorer?.files()},
   {label:'Clone Git repository',do:()=>explorer?.clone()},
   {label:'Git branches and remote operations',do:()=>explorer?.gitMenu()},
