@@ -1,4 +1,7 @@
 import sys
+import io
+import json
+import subprocess
 import tempfile
 from pathlib import Path
 import unittest
@@ -9,6 +12,20 @@ from csv_to_mcap import convert
 
 
 class ConversionTest(unittest.TestCase):
+    def test_large_sdk_snapshot_has_seekable_index(self):
+        entry = Path(__file__).resolve().parents[1] / "simulator" / "telemetry_mcap.py"
+        samples = [
+            {"name": "Go2/" + "x" * 90, "value": i, "unit": "m/s", "t": i / 100}
+            for i in range(8192)
+        ]
+        result = subprocess.run([sys.executable, str(entry)], input=json.dumps(samples).encode(),
+                                capture_output=True, check=True)
+        self.assertGreater(len(result.stdout), 1024 * 1024)
+        reader = make_reader(io.BytesIO(result.stdout))
+        messages = [message for _, _, message in reader.iter_messages()]
+        self.assertEqual(len(messages), len(samples))
+        self.assertEqual(json.loads(messages[-1].data)["value"], samples[-1]["value"])
+
     def test_exact_timeline_and_retry(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "robot run.csv"

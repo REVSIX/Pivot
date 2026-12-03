@@ -28,7 +28,7 @@ function Package([string]$name,[string]$url,[string]$sha) {
   Expand-Archive -LiteralPath $zip -DestinationPath $expanded
   return $expanded
 }
-$sdk=Package 'webview2-1.0.4314.35' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4314.35/microsoft.web.webview2.1.0.4314.35.nupkg' '90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4'
+$sdk=Package 'webview2-1.0.4370.26' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/microsoft.web.webview2.1.0.4370.26.nupkg' '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4'
 $csc=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 if(!(Test-Path $csc)){throw 'Install .NET Framework 4.8. This build targets Windows x64.'}
 $hostDir=if($HostOnly){$out}else{$payload}
@@ -56,8 +56,8 @@ try {
   if(!(Test-Path '.pivot/bin/nvim-win64/bin/nvim.exe') -or !(Test-Path '.pivot/editor/ready')) {
     & (Join-Path $repo 'desktop/setup-integrations.ps1') -EditorOnly -PortableEditor
   }
-  $nodePkg=Package 'node-24.18.0-win-x64' 'https://nodejs.org/dist/v24.18.0/node-v24.18.0-win-x64.zip' '0ae68406b42d7725661da979b1403ec9926da205c6770827f33aac9d8f26e821'
-  $nodeRoot=Join-Path $nodePkg 'node-v24.18.0-win-x64'
+  $nodePkg=Package 'node-24.23.0-win-x64' 'https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip' '7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772'
+  $nodeRoot=Join-Path $nodePkg 'node-v24.23.0-win-x64'
   Copy-Item (Join-Path $nodeRoot 'node.exe') $payload
   Copy-Item (Join-Path $nodeRoot 'LICENSE') (Join-Path $notices 'Node-LICENSE.txt')
   $bundle=Join-Path $payload 'app'

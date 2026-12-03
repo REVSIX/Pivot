@@ -28,7 +28,7 @@ See [what’s new in Pivot 0.4.5](docs/releases/v0.4.5.md).
 
 Save your work, close Pivot, and run the newer Windows x64 MSI from the [latest release](https://github.com/REVSIX/Pivot/releases/latest). Open **Pivot** again from the Start menu. The installer upgrades the existing copy in place. Your projects, last workspace, and theme stay in your user profile. See [Windows upgrade steps](docs/DESKTOP.md#update-pivot).
 
-If you previously set up live simulation or MCAP export, rerun the Python setup command below after upgrading. It updates Pivot's managed environment to MuJoCo 4.0.1 and MCAP 1.6.0.
+If you previously set up live simulation or MCAP export, rerun the Python setup command below after upgrading. It updates Pivot's managed environment to MuJoCo 4.1.0 and MCAP 1.7.0.
 
 ## Quick start
 
