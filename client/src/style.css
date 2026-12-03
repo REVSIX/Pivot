@@ -136,3 +136,9 @@ dialog:has(.split-diff){width:min(1160px,96vw);max-height:89vh}
 #cancel-clip,#confirm-clip{padding:5px 8px;border-radius:3px}
 #confirm-clip{background:var(--green);color:#10271a;font-weight:600}
 #confirm-clip:hover{filter:brightness(1.12)}
+
+.tree-row.active-folder{box-shadow:inset 2px 0 var(--accent);background:var(--accent-surface)}
+.tree-row.tree-target{outline:1px solid var(--line);outline-offset:-1px}
+.explorer-menu{position:fixed;inset:auto;margin:0;min-width:170px;max-width:calc(100vw - 8px);max-height:calc(100vh - 8px);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);box-shadow:0 8px 24px #0006}
+.explorer-action{width:100%;justify-content:flex-start;padding:6px 9px;text-align:left;border-radius:3px;white-space:nowrap}
+.explorer-action:hover,.explorer-action:focus-visible{background:var(--sel)}
