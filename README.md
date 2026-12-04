@@ -22,7 +22,7 @@ Pivot is a local-first robotics IDE for editing a controller in LazyVim, running
 
 <!-- Place editor-profile screenshots here. Show the palette search and the profile picker. -->
 
-See [what’s new in Pivot 0.4.5](docs/releases/v0.4.5.md).
+See [what’s new in Pivot 0.5.0](docs/releases/v0.5.0.md).
 
 ## Update an existing installation
 
