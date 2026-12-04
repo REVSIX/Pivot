@@ -16,7 +16,7 @@ export class Instrument{
  private pendingStop=false
  private clip?:Clip
  private exportingClip=false
- constructor(){bindCamera(el<HTMLCanvasElement>('scene'),this.camera,()=>this.paint());new ResizeObserver(()=>this.paint()).observe(el('scene'))
+ constructor(){this.camera.followRoot=readPref('followRoot',false);bindCamera(el<HTMLCanvasElement>('scene'),this.camera,()=>this.paint());new ResizeObserver(()=>this.paint()).observe(el('scene'))
  for(const b of document.querySelectorAll<HTMLButtonElement>('[data-projection]'))b.onclick=()=>{this.camera.mode=b.dataset.projection as '2d'|'3d';pref('projection',this.camera.mode);this.paint()}
  el('pick-model').onclick=()=>this.models()
  el('select-model').onclick=()=>this.models()
@@ -30,6 +30,7 @@ export class Instrument{
  }
  this.bindClipHandles()
  el('sim-menu').onclick=()=>choices('Simulation',[
+  {label:this.camera.followRoot?'Use fixed camera':'Follow robot root',do:()=>{this.camera.followRoot=!this.camera.followRoot;pref('followRoot',this.camera.followRoot);this.paint()}},
   {label:this.showOrigins?'Hide body origins':'Show body origins',do:()=>{this.showOrigins=!this.showOrigins;pref('bodyOrigins',this.showOrigins);this.paint()}},
   {label:'Toggle trajectory',do:()=>{this.trace=!this.trace;pref('trajectory',this.trace);this.paint()}},
   {label:'Export CSV',do:()=>this.exportCsv()},
