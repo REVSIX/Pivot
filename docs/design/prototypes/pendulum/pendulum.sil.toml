@@ -1,0 +1,59 @@
+# Tests for the bundled PD controller. Run them from Debug > Tests, or in a terminal:
+#   pivot sil run pendulum.sil.toml
+schema = "pivot.sil/1"
+name = "Pendulum PD controller"
+
+[controller]
+kind = "python"                      # python | process | ...
+entry = "sil_adapter.py:control"
+rate_hz = 500
+
+[environment]
+kind = "mujoco"
+model = "pendulum.xml"
+
+[defaults]
+duration_s = 8.0
+seeds = [7]
+start = { keyframe = "release" }
+target = { shoulder = 0.0, elbow = 0.0 }
+
+[[test]]
+name = "Settles after release"
+checks = [
+  { signal = "error/shoulder", check = "settles", band = 0.05, within_s = 6.0 },
+  { signal = "joint/shoulder/velocity", check = "stays_within", limit = 6.0 },
+]
+
+[[test]]
+name = "Holds a 0.3 rad target"
+step = { signal = "target/shoulder", at_s = 1.0, to = 0.3 }
+checks = [
+  { signal = "error/shoulder", check = "steady_state_error", limit = 0.05, window_s = 1.0 },
+  { signal = "error/shoulder", check = "rms", limit = 0.15, after_s = 1.0 },
+]
+
+[[test]]
+name = "Recovers from a shove"
+disturbance = { joint = "shoulder", torque_nm = 8.0, at_s = 5.0, for_s = 0.15 }
+checks = [
+  { signal = "error/shoulder", check = "settles", band = 0.05, within_s = 3.0, after_s = 5.15 },
+]
+
+[[test]]
+name = "Avoids the torque limit on a large release"
+start = { qpos = [1.4, 0.0] }
+checks = [
+  { signal = "actuator/shoulder drive/command", check = "saturated_for", limit_s = 0.25 },
+]
+
+[[test]]
+name = "Tolerates a noisy, late encoder"
+seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+faults = [
+  { signal = "joint/*/position", kind = "noise", std = 0.01 },
+  { signal = "joint/*", kind = "delay", by_s = 0.02 },
+]
+checks = [
+  { signal = "error/shoulder", check = "settles", band = 0.08, within_s = 6.0 },
+]
