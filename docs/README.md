@@ -38,5 +38,6 @@ Then try the tutorial: [Write your first controller](tutorials/first-controller.
 
 - [Troubleshooting](troubleshooting.md)
 - [Release notes](releases/README.md)
+- [Roadmap](roadmap.md): proposed releases, their order, and open decisions
 - [Contributing](../CONTRIBUTING.md)
 - [Architecture guide](architecture/README.md): how Pivot works inside, and how to test and build it
