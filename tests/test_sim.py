@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,3 +81,57 @@ class SimulationTest(unittest.TestCase):
         """)
         simulation.step(1)
         self.assertGreater(simulation.sample()["t"], 0)
+
+    def test_pendulum_controller_logs_error_and_command_before_step(self):
+        sys.path.insert(0, str(ROOT / "telemetry"))
+        sys.path.insert(0, str(ROOT / "examples/pendulum"))
+        import controller
+        import ide_telem
+        import mujoco
+        import numpy as np
+
+        model = mujoco.MjModel.from_xml_path(str(ROOT / "examples/pendulum/pendulum.xml"))
+        # Read the release keyframe from the model rather than copying its numbers.
+        start_q = model.key_qpos[0][0]
+        start_dq = model.key_qvel[0][0]
+        target = 0.3
+
+        samples = []
+        ranges = []
+        real_torque = controller.torque
+
+        def capture(name, value, *, unit="", timestamp=None):
+            samples.append((name, value, timestamp))
+            return True
+
+        def spy_torque(q, dq, target=0.0, *ctrlrange):
+            ranges.append(ctrlrange)
+            return real_torque(q, dq, target, *ctrlrange)
+
+        with mock.patch.object(controller, "gains", {**controller.gains, "target_rad": target}), \
+                mock.patch.object(controller, "torque", spy_torque), \
+                mock.patch.object(ide_telem, "log", capture), \
+                mock.patch.object(ide_telem, "flush", return_value=True), \
+                mock.patch.object(controller.time, "sleep"):
+            controller.main()
+        first = {}
+        for name, value, timestamp in samples:
+            first.setdefault(name, (value, timestamp))
+        self.assertAlmostEqual(first["position_error"][0], target - start_q, places=6,
+                               msg="position_error should be target - position")
+        self.assertEqual(first["position_error"][1], 0.0,
+                         msg="the first sample should be logged before the first step")
+        self.assertEqual(first["torque"][1], 0.0,
+                         msg="torque should be logged in the same sample as the state")
+        # The first logged torque is the command applied to data.ctrl[0] at that step.
+        self.assertAlmostEqual(first["torque"][0],
+                               controller.KP * (target - start_q) - controller.KD * start_dq,
+                               places=9, msg="torque should equal the command applied to ctrl")
+        # Each joint gets its own motor limit, so the elbow is clamped to 4 N·m.
+        np.testing.assert_allclose(ranges[0][0], model.actuator_ctrlrange[0])
+        np.testing.assert_allclose(ranges[1][0], model.actuator_ctrlrange[1])
+        self.assertEqual(real_torque(0.0, 0.0, 10.0, tuple(model.actuator_ctrlrange[1])), 4.0,
+                         msg="the elbow command should be clamped to its 4 N·m limit")
+        # Callers that omit ctrlrange keep the old ±6 N·m clamp.
+        self.assertEqual(real_torque(0.0, 0.0, 10.0), 6.0,
+                         msg="torque without ctrlrange should keep the ±6 N·m clamp")
