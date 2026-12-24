@@ -1,0 +1,119 @@
+# Telemetry SDK and file formats
+
+For an introduction, start with the [telemetry guide](../guides/telemetry.md).
+
+## Python: `ide_telem`
+
+Available in anything Pivot runs, except WSL terminals. It has no dependencies.
+
+### `log(name, value, *, unit="", timestamp=None)`
+
+Queues one number and returns immediately.
+
+| Argument | Rules |
+| --- | --- |
+| `name` | 1 to 96 characters. Use `/` to group related signals, as in `arm/shoulder/error`. |
+| `value` | Anything `float()` accepts. Must be finite. |
+| `unit` | Up to 24 characters, such as `"rad"` |
+| `timestamp` | Seconds, zero or greater. Without it, Pivot uses the time since the SDK was imported. |
+
+Returns `True` if the sample was queued. Returns `False` if telemetry is off or the queue of 4,096 samples is full. Raises `ValueError` if an argument breaks these rules.
+
+`log(value)` on its own also works and tries to use the variable's name. Give the name yourself in code you keep, because the guess can be wrong.
+
+### `flush(timeout=2.5)`
+
+Waits for queued samples to be sent. Returns `False` if time runs out. Call it at the end of a script, not inside a control loop.
+
+### `stats()`
+
+Returns a dictionary:
+
+| Key | Meaning |
+| --- | --- |
+| `enabled` | Whether the script is connected to Pivot |
+| `sent` | Samples delivered |
+| `dropped` | Samples lost because the queue was full or sending failed |
+| `pending` | Samples still waiting |
+
+If you log more than 128 different names in one project, Pivot rejects the batches that add new ones and they count as dropped.
+
+## `telem` command
+
+Run these in a Pivot terminal, in the project that produced the data.
+
+| Command | Action |
+| --- | --- |
+| `telem list` | Show each signal's latest value |
+| `telem graph torque tracking_error` | Draw recent values as text |
+| `telem record run.csv --seconds 8` | Save to a file for 8 seconds |
+
+`telem record` starts with the history Pivot already has, then adds new samples. Without `--seconds`, press **Ctrl+C** to stop. Without a filename, it creates `telemetry-<date>-<time>.csv`. It won't replace an existing file.
+
+On Linux and macOS, use `python -m telem` in place of `telem`. [Why?](../troubleshooting.md#linux-from-source)
+
+## File formats
+
+### Session telemetry (CSV)
+
+One row per sample:
+
+```text
+Timestamp,Key,Value,Unit
+0.002,"tracking_error",1,"rad"
+0.002,"torque",8,"N·m"
+```
+
+In pandas, turn it into one column per signal with:
+
+```python
+import pandas as pd
+
+samples = pd.read_csv("pivot-telemetry.csv")
+table = samples.pivot_table(index="Timestamp", columns="Key", values="Value")
+```
+
+Rows are in the order they arrived. If you ran a script twice without clearing, both runs are in the file, and this code averages samples that share a timestamp.
+
+### Simulation capture (CSV)
+
+One row per frame, with a position and velocity column for each hinge or slide joint, numbered from zero:
+
+```text
+Timestamp,/Sim/qpos/0,/Sim/qvel/0
+```
+
+AdvantageScope reads this format.
+
+### `telem record` (CSV)
+
+One row per sample, without units. AdvantageScope reads this format.
+
+```text
+Timestamp,Key,Value
+0.002,tracking_error,1
+```
+
+### MCAP
+
+One topic, `/pivot/telemetry`, with JSON messages. MCAP's log time is the sample's timestamp.
+
+```json
+{"timestamp": 0.002, "key": "torque", "value": 8.0, "unit": "N·m"}
+```
+
+### Convert a simulation capture to MCAP
+
+From a source checkout:
+
+```sh
+npm run mcap -- /path/to/arm.csv
+```
+
+With the Windows app, in PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Pivot\node.exe" "$env:LOCALAPPDATA\Programs\Pivot\app\scripts\mcap.mjs" "C:\logs\arm.csv"
+```
+
+This creates `arm.mcap` beside the CSV. Add `--force` to replace an existing file. It accepts only the **Simulation capture** layout, with one column per signal. For session telemetry, use the **MCAP** button.
