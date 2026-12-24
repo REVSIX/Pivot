@@ -39,4 +39,4 @@ Then try the tutorial: [Write your first controller](tutorials/first-controller.
 - [Troubleshooting](troubleshooting.md)
 - [Release notes](releases/README.md)
 - [Contributing](../CONTRIBUTING.md)
-- [Architecture guide](https://github.com/REVSIX/Pivot/blob/main/docs/architecture/README.md): how Pivot works inside, and how to test and build it
+- [Architecture guide](architecture/README.md): how Pivot works inside, and how to test and build it
