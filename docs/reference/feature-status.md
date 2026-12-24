@@ -48,7 +48,7 @@ Coding agents that run in a terminal work in Pivot as they do in any other termi
 
 ## Not built yet
 
-These ideas have been discussed. None of them exists in Pivot today, and there's no promised date or order.
+These ideas have been discussed. None of them exists in Pivot today. The [roadmap](../roadmap.md) proposes an order and target dates, which can change.
 
 - Viam, WPILib, ROS 2, Gazebo, and Onshape integrations
 - AdvantageScope inside the Simulation view
