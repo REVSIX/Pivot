@@ -12,6 +12,8 @@ export function failureKinds(error) {
     }
     const code = value.code
     const message = typeof value.message === 'string' ? value.message : ''
+    if (/resource.*(missing|not available|not ready|not initialized)|no resource|resource.*does not exist|cannot find resource/i.test(message)) kinds.add('resource-unavailable')
+    if (/cannot read properties|is not a function|undefined is not an object/i.test(message)) kinds.add('javascript-client-error')
     if (code === 16 || /unauthenticated|invalid credentials|invalid api key/i.test(message)) kinds.add('authentication')
     if (code === 7 || /permission denied|forbidden/i.test(message)) kinds.add('permission')
     if (code === 5 || /not found|unknown host/i.test(message)) kinds.add('not-found')
@@ -30,4 +32,25 @@ export function failureKinds(error) {
   }
   visit(error)
   return [...kinds]
+}
+
+export function safeErrorInfo(error) {
+  const codes = new Set()
+  const types = new Set()
+  const seen = new Set()
+  function visit(value, depth = 0) {
+    if (!value || typeof value !== 'object' || seen.has(value) || depth > 5 || seen.size >= 32) return
+    seen.add(value)
+    if (Array.isArray(value)) {
+      for (const entry of value.slice(0, 8)) visit(entry, depth + 1)
+      return
+    }
+    if (Number.isInteger(value.code) && value.code >= 0 && value.code <= 16) codes.add(value.code)
+    if (['Error', 'TypeError', 'RangeError', 'ConnectError', 'AbortError', 'TimeoutError'].includes(value.name))
+      types.add(value.name)
+    visit(value.cause, depth + 1)
+    visit(value.errors, depth + 1)
+  }
+  visit(error)
+  return { kinds: failureKinds(error), grpcCodes: [...codes], errorTypes: [...types] }
 }
