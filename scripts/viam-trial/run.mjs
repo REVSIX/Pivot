@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { pollJoints } from './poll.mjs'
-import { failureKinds } from './diagnostics.mjs'
+import { failureKinds, safeErrorInfo } from './diagnostics.mjs'
 
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n')
 const abort = new AbortController()
@@ -125,6 +125,29 @@ try {
     phase = 'poll'
     emit({ event: 'connected', robot: 'simulated (operator confirmed)', readOnly: true,
       at: new Date().toISOString(), durationSeconds: seconds })
+    // Compare resource discovery and the SDK's default read options with the
+    // bounded polling options. Only booleans, counts and fixed error categories
+    // leave the process.
+    async function check(name, read, summarize) {
+      const timer = watchdog(5000, 'startup-read-timeout')
+      try {
+        const value = await read()
+        emit({ event: 'startup-check', check: name, ok: true, ...summarize(value) })
+        return value
+      } catch (error) {
+        emit({ event: 'startup-check', check: name, ok: false, ...safeErrorInfo(error) })
+      } finally { clearTimeout(timer) }
+    }
+    const resources = await check('resource-names', () => machine.resourceNames(), values => ({
+      armCount: values.filter(value => value.subtype === 'arm').length,
+      selectedArmFound: values.some(value => value.subtype === 'arm' && value.name === arm),
+    }))
+    if (resources && !resources.some(value => value.subtype === 'arm' && value.name === arm))
+      throw new Error('selected arm unavailable')
+    await check('end-position-default', () => client.getEndPosition(), () => ({}))
+    await check('joints-default', () => client.getJointPositions(), result => ({
+      jointCount: Array.isArray(result?.values) ? result.values.length : null,
+    }))
     const readIssues = new Set()
     const result = await pollJoints({
       onReadError: error => {
@@ -132,14 +155,14 @@ try {
         for (const kind of kinds.length ? kinds : ['unknown']) {
           if (!readIssues.has(kind)) {
             readIssues.add(kind)
-            emit({ event: 'read-diagnostic', kind })
+            emit({ event: 'read-diagnostic', kind, ...safeErrorInfo(error) })
           }
         }
       },
       durationMs: seconds * 1000, emit, signal: abort.signal,
       read: async () => {
         const timer = watchdog(3000, 'read-did-not-settle')
-        try { return await client.getJointPositions({}, { timeoutMs: 1250, signal: AbortSignal.timeout(1500) }) }
+        try { return await client.getJointPositions({}, { headers: {}, timeoutMs: 1250, signal: AbortSignal.timeout(1500) }) }
         finally { clearTimeout(timer) }
       },
     })
