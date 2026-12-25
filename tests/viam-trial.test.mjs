@@ -58,3 +58,17 @@ test('initial failure is stale with unknown age and no invented joints', async (
   assert.deepEqual(events[0], { event: 'sample', at: 'test-time',
     robot: 'simulated (operator confirmed)', ageMs: null, state: 'stale' })
 })
+
+test('RPC failure and missing joint positions reach the diagnostic callback', async () => {
+  const diagnostics = [], events = []
+  let now = 0, count = 0
+  const result = await pollJoints({
+    read: async () => { if (++count === 1) throw new Error('RPC failure'); return undefined },
+    durationMs: 1000, emit: value => events.push(value), onReadError: error => diagnostics.push(error.message),
+    now: () => now, pause: async ms => { now += ms },
+    memory: () => ({ rss: 100 }),
+  })
+  assert.deepEqual(diagnostics, ['RPC failure', 'invalid sample'])
+  assert.equal(result.failures, 2)
+  assert.ok(events.every(event => event.state === 'stale'))
+})
