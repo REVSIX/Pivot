@@ -125,7 +125,17 @@ try {
     phase = 'poll'
     emit({ event: 'connected', robot: 'simulated (operator confirmed)', readOnly: true,
       at: new Date().toISOString(), durationSeconds: seconds })
+    const readIssues = new Set()
     const result = await pollJoints({
+      onReadError: error => {
+        const kinds = failureKinds(error)
+        for (const kind of kinds.length ? kinds : ['unknown']) {
+          if (!readIssues.has(kind)) {
+            readIssues.add(kind)
+            emit({ event: 'read-diagnostic', kind })
+          }
+        }
+      },
       durationMs: seconds * 1000, emit, signal: abort.signal,
       read: async () => {
         const timer = watchdog(3000, 'read-did-not-settle')
