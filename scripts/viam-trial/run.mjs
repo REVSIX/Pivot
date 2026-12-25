@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { pollJoints } from './poll.mjs'
+import { failureKinds } from './diagnostics.mjs'
 
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n')
 const abort = new AbortController()
@@ -22,6 +23,20 @@ for (const event of ['uncaughtException', 'unhandledRejection']) {
 // SDK console output may contain request context. Only emit our fixed-schema data.
 const quiet = new Writable({ write(_chunk, _encoding, done) { done() } })
 globalThis.console = new Console({ stdout: quiet, stderr: quiet })
+const reported = new Set()
+function reportConnectionError(error) {
+  for (const kind of failureKinds(error)) {
+    if (!reported.has(kind)) {
+      reported.add(kind)
+      emit({ event: 'connect-diagnostic', kind })
+    }
+  }
+}
+// The SDK retries and reports errors through console.debug. Inspect exclusively
+// for fixed classifications; never print any SDK-provided values.
+globalThis.console.debug = (...args) => {
+  if (phase === 'connect') for (const arg of args) reportConnectionError(arg)
+}
 
 async function readInputs() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('interactive terminal required')
@@ -121,7 +136,11 @@ try {
     emit({ event: 'summary', ...result })
     exitCode = result.samples > 0 && !result.interrupted ? 0 : 1
   }
-} catch {
+} catch (error) {
+  if (phase === 'connect') {
+    reportConnectionError(error)
+    if (!reported.size) emit({ event: 'connect-diagnostic', kind: 'unknown' })
+  }
   emit({ event: 'failed', phase })
 } finally {
   const timer = watchdog(10000, 'cleanup-timeout')
