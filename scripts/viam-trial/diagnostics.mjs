@@ -1,0 +1,29 @@
+// Classify only known error signals. Never return error messages, stacks, metadata,
+// request headers, URLs or credential text, including nested SDK causes.
+export function failureKinds(error) {
+  const kinds = new Set()
+  const seen = new Set()
+  const visit = (value, depth = 0) => {
+    if (!value || typeof value !== 'object' || seen.has(value) || depth > 5 || seen.size >= 32) return
+    seen.add(value)
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 8)) visit(item, depth + 1)
+      return
+    }
+    const code = value.code
+    const message = typeof value.message === 'string' ? value.message : ''
+    if (code === 16 || /unauthenticated|invalid credentials|invalid api key/i.test(message)) kinds.add('authentication')
+    if (code === 7 || /permission denied|forbidden/i.test(message)) kinds.add('permission')
+    if (code === 5 || /not found|unknown host/i.test(message)) kinds.add('not-found')
+    if (code === 4 || /timed out|deadline exceeded|timeout/i.test(message)) kinds.add('timeout')
+    if (code === 14 || /unavailable|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(message) ||
+        ['ECONNREFUSED','ECONNRESET','ENOTFOUND','EAI_AGAIN'].includes(code)) kinds.add('network-or-machine-unavailable')
+    if (/certificate|TLS|SSL/i.test(message) || code === 'CERT_HAS_EXPIRED') kinds.add('tls')
+    if (/typeName|Unsupported HTTP version/i.test(message)) kinds.add('grpc-transport')
+    if (/RTCPeerConnection|RTCDataChannel|ICE connection|WebRTC.*failed|setRemoteDescription|SDP/i.test(message)) kinds.add('webrtc')
+    visit(value.cause, depth + 1)
+    visit(value.errors, depth + 1)
+  }
+  visit(error)
+  return [...kinds]
+}
