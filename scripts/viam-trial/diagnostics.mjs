@@ -15,6 +15,10 @@ export function failureKinds(error) {
     if (code === 16 || /unauthenticated|invalid credentials|invalid api key/i.test(message)) kinds.add('authentication')
     if (code === 7 || /permission denied|forbidden/i.test(message)) kinds.add('permission')
     if (code === 5 || /not found|unknown host/i.test(message)) kinds.add('not-found')
+    if (code === 12 || /unimplemented|not implemented|not supported/i.test(message)) kinds.add('method-unsupported')
+    if (code === 3) kinds.add('invalid-request')
+    if (/^no pose$/i.test(message)) kinds.add('no-joint-positions')
+    if (message === 'invalid sample') kinds.add('invalid-joint-sample')
     if (code === 4 || /timed out|deadline exceeded|timeout/i.test(message)) kinds.add('timeout')
     if (code === 14 || /unavailable|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(message) ||
         ['ECONNREFUSED','ECONNRESET','ENOTFOUND','EAI_AGAIN'].includes(code)) kinds.add('network-or-machine-unavailable')
