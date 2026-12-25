@@ -5,7 +5,7 @@ export const STALE_MS = 2000
 
 // Only the read function is injected, not a client with actuator methods.
 export async function pollJoints({
-  read, durationMs, emit, signal, now = () => performance.now(),
+  read, durationMs, emit, signal, onReadError = () => {}, now = () => performance.now(),
   pause = ms => sleep(ms, undefined, { signal }), memory = () => process.memoryUsage(),
   utc = () => new Date().toISOString(),
 }) {
@@ -18,11 +18,12 @@ export async function pollJoints({
     const tick = now()
     let values
     try {
-      const sample = (await read()).values
+      const sample = (await read())?.values
       if (!Array.isArray(sample) || !sample.length || !sample.every(Number.isFinite))
         throw new Error('invalid sample')
       values = sample
-    } catch {
+    } catch (error) {
+      onReadError(error)
       // Never include an SDK error, response, resource name or credential in output.
       failures++
       previousFailure = true
