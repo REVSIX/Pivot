@@ -14,3 +14,9 @@ test('unknown and cyclic causes do not leak details', () => {
   error.cause = error
   assert.deepEqual(failureKinds(error), [])
 })
+
+test('read failures classify unsupported, missing and invalid data without echoing SDK messages', () => {
+  assert.deepEqual(failureKinds(Object.assign(new Error('private'), { code: 12 })), ['method-unsupported'])
+  assert.deepEqual(failureKinds(new Error('no pose')), ['no-joint-positions'])
+  assert.deepEqual(failureKinds(new Error('invalid sample')), ['invalid-joint-sample'])
+})
