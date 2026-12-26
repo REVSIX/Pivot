@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { pollJoints } from './poll.mjs'
-import { failureKinds, safeErrorInfo } from './diagnostics.mjs'
+import { sdk } from './sdk.mjs'
+import { createSupervisor } from './supervisor.mjs'
 
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n')
 const abort = new AbortController()
@@ -23,21 +24,6 @@ for (const event of ['uncaughtException', 'unhandledRejection']) {
 // SDK console output may contain request context. Only emit our fixed-schema data.
 const quiet = new Writable({ write(_chunk, _encoding, done) { done() } })
 globalThis.console = new Console({ stdout: quiet, stderr: quiet })
-const reported = new Set()
-function reportConnectionError(error) {
-  for (const kind of failureKinds(error)) {
-    if (!reported.has(kind)) {
-      reported.add(kind)
-      emit({ event: 'connect-diagnostic', kind })
-    }
-  }
-}
-// The SDK retries and reports errors through console.debug. Inspect exclusively
-// for fixed classifications; never print any SDK-provided values.
-globalThis.console.debug = (...args) => {
-  if (phase === 'connect') for (const arg of args) reportConnectionError(arg)
-}
-
 async function readInputs() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('interactive terminal required')
   const hidden = new Writable({ write(_chunk, _encoding, done) { done() } })
@@ -61,17 +47,8 @@ async function readInputs() {
   } finally { input.close() }
 }
 
-async function sdk() {
-  const wrtc = await import('node-datachannel/polyfill')
-  const { createGrpcTransport } = await import('@connectrpc/connect-node')
-  globalThis.VIAM = { GRPC_TRANSPORT_FACTORY: options => createGrpcTransport({ httpVersion: '2', ...options }) }
-  for (const name of Object.keys(wrtc)) if (name !== 'default') globalThis[name] = wrtc[name]
-  if (typeof globalThis.RTCPeerConnection !== 'function') throw new Error('WebRTC missing')
-  return import('@viamrobotics/sdk')
-}
-
-// A watchdog bounds the whole process if a native call ignores its own cancellation.
-// Never start an overlapping read when the SDK has not settled.
+// Only the standalone native probe and final cleanup need this outer watchdog.
+// The live SDK runs in a child owned by the supervisor.
 function watchdog(ms, event) {
   return setTimeout(() => {
     emit({ event, at: new Date().toISOString() })
@@ -79,7 +56,7 @@ function watchdog(ms, event) {
   }, ms)
 }
 
-let machine, workbench, root, phase = 'sdk-load'
+let supervisor, workbench, root, phase = 'startup'
 let exitCode = 1
 try {
   const args = process.argv.slice(2)
@@ -87,12 +64,11 @@ try {
   const seconds = args.length === 0 ? 1800 : Number(args[1])
   if (!probe && args.length !== 0 && (args.length !== 2 || args[0] !== '--seconds' ||
     !Number.isInteger(seconds) || seconds < 1 || seconds > 3600)) throw new Error('invalid arguments')
-  const importTimer = watchdog(20000, 'sdk-load-timeout')
-  let VIAM
-  try { VIAM = await sdk() } finally { clearTimeout(importTimer) }
-  emit({ event: 'sdk-loaded', node: process.version, platform: process.platform, arch: process.arch,
-    versions: { sdk: '0.81.1', connectNode: '1.7.0', datachannel: '0.33.7' } })
   if (probe) {
+    const importTimer = watchdog(20000, 'sdk-load-timeout')
+    try { await sdk() } finally { clearTimeout(importTimer) }
+    emit({ event: 'sdk-loaded', node: process.version, platform: process.platform, arch: process.arch,
+      versions: { sdk: '0.81.1', connectNode: '1.7.0', datachannel: '0.33.7' } })
     phase = 'native-offer'
     const timer = watchdog(10000, 'native-offer-timeout')
     const peer = new globalThis.RTCPeerConnection({ iceServers: [] })
@@ -105,80 +81,32 @@ try {
     exitCode = 0
   } else {
     phase = 'input'
-    const { host, arm, credentials } = await readInputs()
+    const input = await readInputs()
     phase = 'service-start'
-    // Run the actual workbench in this same Node process, with an empty temporary root.
+    // Run the actual workbench in the parent, with an empty temporary root.
     // No credential-bearing HTTP routes, no project writes, and no UI changes.
     root = await mkdtemp(path.join(tmpdir(), 'pivot-viam-trial-'))
     const { createWorkbench } = await import('../../server/app.ts')
     workbench = await createWorkbench({ root })
     workbench.server.listen(0, '127.0.0.1')
     await once(workbench.server, 'listening')
-    phase = 'connect'
-    const connectTimer = watchdog(30000, 'connect-timeout')
-    try {
-      machine = await VIAM.createRobotClient({ host, credentials,
-        signalingAddress: 'https://app.viam.com:443', dialTimeoutMs: 10000,
-        reconnectMaxAttempts: 120, reconnectMaxWait: 1000 })
-    } finally { clearTimeout(connectTimer) }
-    const client = new VIAM.ArmClient(machine, arm)
     phase = 'poll'
-    emit({ event: 'connected', robot: 'simulated (operator confirmed)', readOnly: true,
-      at: new Date().toISOString(), durationSeconds: seconds })
-    // Compare resource discovery and the SDK's default read options with the
-    // bounded polling options. Only booleans, counts and fixed error categories
-    // leave the process.
-    async function check(name, read, summarize) {
-      const timer = watchdog(5000, 'startup-read-timeout')
-      try {
-        const value = await read()
-        emit({ event: 'startup-check', check: name, ok: true, ...summarize(value) })
-        return value
-      } catch (error) {
-        emit({ event: 'startup-check', check: name, ok: false, ...safeErrorInfo(error) })
-      } finally { clearTimeout(timer) }
-    }
-    const resources = await check('resource-names', () => machine.resourceNames(), values => ({
-      armCount: values.filter(value => value.subtype === 'arm').length,
-      selectedArmFound: values.some(value => value.subtype === 'arm' && value.name === arm),
-    }))
-    if (resources && !resources.some(value => value.subtype === 'arm' && value.name === arm))
-      throw new Error('selected arm unavailable')
-    await check('end-position-default', () => client.getEndPosition(), () => ({}))
-    await check('joints-default', () => client.getJointPositions(), result => ({
-      jointCount: Array.isArray(result?.values) ? result.values.length : null,
-    }))
-    const readIssues = new Set()
+    emit({ event: 'trial-start', robot: 'simulated (operator confirmed)', readOnly: true,
+      at: new Date().toISOString(), durationSeconds: seconds, node: process.version,
+      versions: { sdk: '0.81.1', connectNode: '1.7.0', datachannel: '0.33.7' } })
+    supervisor = createSupervisor({ input, emit })
     const result = await pollJoints({
-      onReadError: error => {
-        const kinds = failureKinds(error)
-        for (const kind of kinds.length ? kinds : ['unknown']) {
-          if (!readIssues.has(kind)) {
-            readIssues.add(kind)
-            emit({ event: 'read-diagnostic', kind, ...safeErrorInfo(error) })
-          }
-        }
-      },
-      durationMs: seconds * 1000, emit, signal: abort.signal,
-      read: async () => {
-        const timer = watchdog(3000, 'read-did-not-settle')
-        try { return await client.getJointPositions({}, { headers: {}, timeoutMs: 1250, signal: AbortSignal.timeout(1500) }) }
-        finally { clearTimeout(timer) }
-      },
+      durationMs: seconds * 1000, emit, signal: abort.signal, read: supervisor.read,
     })
-    emit({ event: 'summary', ...result })
+    emit({ event: 'summary', ...result, ...supervisor.metrics() })
     exitCode = result.samples > 0 && !result.interrupted ? 0 : 1
   }
 } catch (error) {
-  if (phase === 'connect') {
-    reportConnectionError(error)
-    if (!reported.size) emit({ event: 'connect-diagnostic', kind: 'unknown' })
-  }
   emit({ event: 'failed', phase })
 } finally {
   const timer = watchdog(10000, 'cleanup-timeout')
   try {
-    if (machine) await machine.disconnect()
+    if (supervisor) await supervisor.close()
     if (workbench) await workbench.close()
     if (root) await rmdir(root)
   } catch {
