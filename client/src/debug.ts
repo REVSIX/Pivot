@@ -1,8 +1,8 @@
 import { api,button,content,el,hue,modal,node,pref,query,readPref,download,message,token } from './ui.ts'
 import type {Capture,Frame} from './model.ts'
-import {graph,tint} from './plot.ts'
+import {graph,tint,sdkTraceSegments} from './plot.ts'
 import {SerialDashboard,type SerialPoint} from './serial-dashboard.ts'
-type Point=SerialPoint&{seq:number;source?:'serial'}
+type Point=Omit<SerialPoint,'value'>&{value:number|null;seq:number;source?:'serial'}
 type Channel={id:string;name:string;unit:string;i:number;field:'q'|'v'|'sdk'}
 export class DebugView{
  private scope='';private seq=0;private history:Point[]=[];private sdk=new Map<string,Point>();private frozen=false
@@ -25,8 +25,8 @@ export class DebugView{
  this.monitorOpen=Boolean(d.serialMonitor)
  if(d.samples.length||d.cursor!==this.seq){
   if(d.cursor<this.seq){this.history=[];this.sdk.clear();this.resetSerial()}
-  const serial=d.samples.filter(p=>p.source==='serial')
-  if(serial.length){this.serialHistory=this.serialHistory.concat(serial).slice(-8192);this.serialLatest=new Map(d.channels.filter(p=>p.source==='serial').map(p=>[p.name,p]))}
+  const serial=d.samples.filter((p):p is Point & SerialPoint=>p.source==='serial'&&p.value!==null)
+  if(serial.length){this.serialHistory=this.serialHistory.concat(serial).slice(-8192);this.serialLatest=new Map(d.channels.filter((p):p is Point & SerialPoint=>p.source==='serial'&&p.value!==null).map(p=>[p.name,p]))}
   if(!this.frozen){this.history=this.history.concat(d.samples.filter(p=>p.source!=='serial')).slice(-4096);for(const p of d.channels)if(p.source!=='serial')this.sdk.set(p.name,p)}
   this.seq=d.cursor
   if(d.dropped)this.log(d.dropped+' telemetry samples fell outside the retained window');this.paint()}
@@ -86,5 +86,5 @@ export class DebugView{
  const rows=host.querySelectorAll<HTMLElement>('.trace-row');channels.forEach((c,i)=>{const row=rows[i];row.querySelector('output')!.textContent=(this.value(c)?.toFixed(3)??'—')+' '+c.unit;const canvas=row.querySelector('canvas')!;if(c.field==='sdk')this.sdkGraph(canvas,c);else if(this.capture)graph(canvas,this.capture,c.i,this.index,true,c.field==='v')})
  const f=this.capture?.frames;const axis=host.querySelector('.axis')!;axis.replaceChildren(node('span',(f?.[0]?.t??this.history[0]?.t??0).toFixed(3)+' s'),node('span',(f?.at(-1)?.t??this.history.at(-1)?.t??0).toFixed(3)+' s'))
  }
- private sdkGraph(canvas:HTMLCanvasElement,c:Channel){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const ratio=Math.min(devicePixelRatio,2);if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}const g=canvas.getContext('2d')!;g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);const list=this.history.filter(p=>p.name===c.name);if(!list.length)return;const t=list.map(p=>p.t),v=list.map(p=>p.value);const min=Math.min(...v),max=Math.max(...v),t0=Math.min(...t),t1=Math.max(...t);g.strokeStyle=hue('grid');g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();g.strokeStyle=tint(c.i);g.lineWidth=1.6;g.beginPath();list.forEach((p,i)=>{const x=(p.t-t0)/(t1-t0||1)*w,y=h-3-(p.value-min)/(max-min||1)*(h-6);if(i)g.lineTo(x,y);else g.moveTo(x,y)});g.stroke()}
+ private sdkGraph(canvas:HTMLCanvasElement,c:Channel){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const ratio=Math.min(devicePixelRatio,2);if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}const g=canvas.getContext('2d')!;g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);const list=this.history.filter(p=>p.name===c.name);if(!list.length)return;const segments=sdkTraceSegments(list,w,h);g.strokeStyle=hue('grid');g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();g.strokeStyle=tint(c.i);g.lineWidth=1.6;g.fillStyle=tint(c.i);g.beginPath();for(const segment of segments){if(segment.length===1){const {x,y}=segment[0];g.fillRect(x-1,y-1,2,2)}else{segment.forEach(({x,y},i)=>{if(i)g.lineTo(x,y);else g.moveTo(x,y)})}}g.stroke()}
 }
