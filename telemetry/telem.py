@@ -12,15 +12,22 @@ import ide_telem as ide
 def fetch(after=0):
     return ide.request("GET","?"+urlencode({"folder":os.getenv("PIVOT_TELEMETRY_FOLDER","."),"after":after}))
 
+def format_value(value):
+    return 'invalid' if value is None else format(value, '.6g')
+
 def graph(data,names):
     glyph=" .:-=+*#%@"
     for name in names:
         values=[p["value"] for p in data["samples"] if p["name"]==name]
         if not values: raise ValueError("No recent samples for "+name)
-        lo,hi=min(values),max(values)
+        valid=[v for v in values if v is not None]
+        if not valid:
+            print(f"{name} |{'?' * min(60,len(values))}| no finite samples")
+            continue
+        lo,hi=min(valid),max(valid)
         samples=[values[int(i*(len(values)-1)/min(59,max(1,len(values)-1)))] for i in range(min(60,len(values)))]
-        line="".join(glyph[round((v-lo)/(hi-lo)*9)] if hi!=lo else "=" for v in samples)
-        print(f"{name} |{line}| {lo:.5g}..{hi:.5g}; last {values[-1]:.5g}")
+        line="".join("?" if v is None else glyph[round((v-lo)/(hi-lo)*9)] if hi!=lo else "=" for v in samples)
+        print(f"{name} |{line}| {lo:.5g}..{hi:.5g}; last {format_value(values[-1])}")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -35,7 +42,7 @@ def main():
     if args.cmd=="list":
         channels=fetch()["channels"]
         if not channels:print("No samples in this project.")
-        for x in channels:print(f"{x['name']}\t{x['value']:.6g} {x['unit']}\t{x['t']:.6f} s")
+        for x in channels:print(f"{x['name']}\t{format_value(x['value'])} {x['unit']}\t{x['t']:.6f} s")
     elif args.cmd=="graph":
         graph(fetch(),args.names)
     else:
