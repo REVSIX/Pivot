@@ -198,3 +198,16 @@ class TelemetrySDKTest(unittest.TestCase):
             with mock.patch.object(self.ide, "_enabled", False):
                 self.assertFalse(self.ide.log("x", None))
         self.assertEqual(self.ide.stats()["invalid"], 1)
+
+    def test_terminal_graph_displays_invalid_values(self):
+        import contextlib
+        import io
+        import telem
+        data = {"samples": [{"name": "x", "value": v} for v in (1.0, None, 3.0)]}
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            telem.graph(data, ["x"])
+            telem.graph({"samples": [{"name": "x", "value": None}]}, ["x"])
+        self.assertIn("?", output.getvalue())
+        self.assertIn("no finite samples", output.getvalue())
+        self.assertEqual(telem.format_value(None), "invalid")
