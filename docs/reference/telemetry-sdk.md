@@ -13,11 +13,11 @@ Queues one number and returns immediately.
 | Argument | Rules |
 | --- | --- |
 | `name` | 1 to 96 characters. Use `/` to group related signals, as in `arm/shoulder/error`. |
-| `value` | Anything `float()` accepts. Must be finite. |
+| `value` | Finite numerical values, including NumPy scalars and single-element arrays. Text and booleans are not numerical samples. |
 | `unit` | Up to 24 characters, such as `"rad"` |
 | `timestamp` | Seconds, zero or greater. Without it, Pivot uses the time since the SDK was imported. |
 
-Returns `True` if the sample was queued. Returns `False` if telemetry is off or the queue of 4,096 samples is full. Raises `ValueError` if an argument breaks these rules.
+Returns `True` if the sample was queued. Returns `False` if telemetry is off, the queue of 4,096 samples is full, or a sample is invalid. Invalid values with valid metadata are queued as `null` (a gap, never zero). Invalid metadata is discarded. The SDK counts invalid samples and warns on stderr once per signal, with bounded warning memory. For fail-fast validation, set `PIVOT_TELEMETRY_STRICT=1` to raise `ValueError` instead.
 
 `log(value)` on its own also works and tries to use the variable's name. Give the name yourself in code you keep, because the guess can be wrong.
 
@@ -34,6 +34,7 @@ Returns a dictionary:
 | `enabled` | Whether the script is connected to Pivot |
 | `sent` | Samples delivered |
 | `dropped` | Samples lost because the queue was full or sending failed |
+| `invalid` | Invalid values or metadata, whether or not a gap was queued |
 | `pending` | Samples still waiting |
 
 If you log more than 128 different names in one project, Pivot rejects the batches that add new ones and they count as dropped.
@@ -72,6 +73,8 @@ import pandas as pd
 samples = pd.read_csv("pivot-telemetry.csv")
 table = samples.pivot_table(index="Timestamp", columns="Key", values="Value")
 ```
+
+Invalid values have an empty `Value` field in both telemetry CSV formats; MCAP stores JSON `null`. Graphs break at invalid values rather than connecting across them.
 
 Rows are in the order they arrived. If you ran a script twice without clearing, both runs are in the file, and this code averages samples that share a timestamp.
 
