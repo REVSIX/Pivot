@@ -20,6 +20,15 @@ Express, Vite, Tailwind CSS, TypeScript, and ws are installed through npm. The l
 
 Pivot uses the MPL-2.0 Mediabunny library for MP4 encoding and the MIT-licensed gifenc library for GIF encoding. [Mediabunny source for the bundled version](https://github.com/Vanilagy/mediabunny/tree/v1.66.2) · [gifenc source](https://github.com/mattdesl/gifenc)
 
+## Opt-in Viam SDK trial (#63, not a released integration)
+
+- [Viam TypeScript SDK](https://ts.viam.dev/) 0.81.1 — Apache-2.0.
+- [Connect Node](https://www.npmjs.com/package/@connectrpc/connect-node) 1.7.0 — Apache-2.0.
+- [node-datachannel](https://www.npmjs.com/package/node-datachannel) 0.33.7 — MPL-2.0; native WebRTC bindings.
+
+These packages are installed only for the trial and its opt-in MSI. Review the resolved
+lockfile, platform binary and transitive license notices before publishing any installer.
+
 ## University theme marks
 
 The optional theme marks in `client/public/university-logos` identify their corresponding visual themes. Wikimedia Commons lists the artwork as public domain. The marks belong to their respective institutions. Pivot is an independent project.

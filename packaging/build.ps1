@@ -4,7 +4,8 @@ param(
   [Parameter(Mandatory=$true)][string]$OutputDirectory,
   [string]$WorkDirectory=(Join-Path ([IO.Path]::GetTempPath()) 'pivot-packaging'),
   [switch]$HostOnly,
-  [switch]$UseExistingFrontend
+  [switch]$UseExistingFrontend,
+  [switch]$ViamTrial
 )
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -94,6 +95,17 @@ try {
   Copy-Item -LiteralPath 'docs/DESKTOP.md','docs/PROJECTS.md','docs/LAZYVIM.md' -Destination $docs
   npm.cmd ci --prefix $bundle --omit=dev --ignore-scripts --no-fund --no-audit
   if($LASTEXITCODE -ne 0){throw 'Production dependency restore failed.'}
+  # #63 only: opt-in, isolated from the regular production dependency graph.
+  if($ViamTrial) {
+    $trial=Join-Path $bundle 'scripts/viam-trial'
+    if(!(Test-Path (Join-Path $trial 'package-lock.json'))) {
+      throw 'Generate the trial lock first: npm install --prefix scripts/viam-trial --ignore-scripts'
+    }
+    npm.cmd ci --prefix $trial --omit=dev --ignore-scripts --no-fund --no-audit
+    if($LASTEXITCODE -ne 0){throw 'Viam trial dependency restore failed.'}
+    & "$payload/node.exe" (Join-Path $trial 'run.mjs') --probe
+    if($LASTEXITCODE -ne 0){throw 'Viam native package did not load in the staged runtime.'}
+  }
   $pty=Join-Path $bundle 'node_modules/node-pty'
   if(!(Test-Path "$pty/prebuilds/win32-x64/conpty.node")){throw 'Missing Windows x64 PTY binaries.'}
   # ConPTY DLL lookup uses build/Release; stage only the packaged x64 redistributables.
