@@ -2,7 +2,8 @@
 
 **Not a shipped integration. No movement commands, no real machines.** A separate
 entry point starts the real Pivot workbench on loopback with an empty temporary
-workspace and loads the Viam SDK in the same Node process. It reads only
+workspace. The parent supervises a separate Node SDK process (private IPC); the
+worker reads only
 `getJointPositions` for a user-confirmed simulated arm. It does not change Debug
 or the normal app startup, credential storage or APIs.
 
@@ -22,7 +23,7 @@ From the trial branch root with Node 24:
 npm ci
 npm run build
 npm test
-node --test tests/viam-trial.test.mjs
+node --test tests/viam-trial.test.mjs tests/viam-diagnostics.test.mjs tests/viam-supervisor.test.mjs
 npm install --prefix scripts/viam-trial --ignore-scripts --no-audit --no-fund
 npm ls --prefix scripts/viam-trial --all
 node scripts/viam-trial/run.mjs --probe
@@ -55,11 +56,18 @@ successful reception, not the age of the underlying sensor measurement.
 - In a separate 3-minute run (`node scripts/viam-trial/run.mjs --seconds 180`),
   wait for fresh samples, disconnect networking for 60 seconds, then restore it.
   Note the UTC instant of restoration (e.g. `[DateTime]::UtcNow.ToString('o')`).
-  Expect stale samples after two seconds and a recovered event with timestamp.
+  Expect stale samples, a `worker-retired` event for a stuck RPC, a subsequent
+  `worker-ready` and a `recovered` event with timestamp. The workbench parent
+  must stay running; do not restart or re-enter credentials.
   Measure restoration to first fresh sample, not the full offline gap.
 - Keep a second **read-only** client connected to the same simulated machine.
   Verify its session remains usable before/during/after the trial.
-- A watchdog fails the process rather than allowing overlapping hung calls.
+- The parent watchdog retires only the SDK child rather than allowing
+  overlapping hung calls. It waits for confirmed exit before retrying. A fresh
+  connection receives the same credentials only over private IPC (in memory).
+  Raw worker stdout/stderr is discarded. The parent preserves elapsed time,
+  last sample age and summary across restarts. Worker RSS first/last/peak is
+  reported separately from parent RSS; worker starts/restarts are counted.
   A successful exit alone does not establish the 2 Hz, recovery or memory criteria.
 
 Output is structured, numeric/fixed-label data; SDK console messages and errors
@@ -104,5 +112,28 @@ on top of the normal Pivot installation.
 - GO / NO-GO (no unhandled errors, steady memory, 2 Hz and recovery within 15 s;
   any missing test means pending, not GO).
 
-If no-go, investigate a separate Python helper on a supported platform (native
-Windows Python WebRTC is not supported); revise #65/#66 before implementation.
+## Design decision (2026-12-25)
+
+The original in-process Node trial on Windows (Node 24.18.0, SDK 0.81.1) read
+3,487 six-joint samples from a simulated xArm 6 over 30 minutes, with zero
+failures, a 1.341 s maximum gap and steady RSS (101,044,224 B start,
+78,589,952 B end, 104,374,272 B peak). On Wi-Fi loss, an RPC ignored both its
+timeout and abort signal; the 3 s trial watchdog exited the process. Restarting
+with Wi-Fi restored read all six joints immediately. This was an intentional
+watchdog exit, not a proven native crash.
+
+**Decision: supervise the Node SDK in a dedicated process**, approved by the
+maintainer. Local IPC adds serialization and another Node runtime, but the
+network and robot communication dominate the read latency at 2 Hz. The
+incremental overhead is not benchmarked yet. Isolation prevents a stalled SDK
+from terminating Pivot's service; one outstanding read and one worker are
+allowed, and the supervisor retires a stuck worker before creating another.
+The service owns freshness, telemetry history and reconnection state; viewing
+remains read-only. This supersedes the proposed immediate Python-helper
+fallback for this trial, not the recovery or MSI acceptance criteria.
+
+The direct in-process path failed the outage test. The isolated worker remains
+pending until it passes recovery within 15 seconds, installed-runtime endurance,
+memory and second-client independence. If it fails, revisit the Python helper
+on a supported platform; native Windows Python WebRTC is unsupported. Update
+#65/#66 design after the GO/NO-GO result, not before.
