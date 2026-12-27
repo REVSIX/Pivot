@@ -56,7 +56,7 @@ Find the message or symptom, then try the steps in order. Restart Pivot after in
 
 **"Install simulator/mcap-requirements.txt in the Pivot Python environment."** Run the [Python setup](getting-started/install.md#set-up-the-python-environment) again.
 
-**AdvantageScope shows signals named Key, Value, and Unit.** That file is a **Session telemetry** export. Use [`telem record`](reference/telemetry-sdk.md#telem-command) instead.
+**AdvantageScope shows signals named Key, Value, and Unit.** That file is a **CSV with units** export. Export again with **CSV for AdvantageScope** instead.
 
 **"Expected Timestamp followed by unique, named numeric signal columns."** The MCAP converter reads only **Simulation capture** files. Use the **MCAP** button for session telemetry.
 
@@ -101,7 +101,7 @@ Find the message or symptom, then try the steps in order. Restart Pivot after in
 Pivot 0.5.0 has two known issues on Linux:
 
 - **`telem: Permission denied`.** Use `python -m telem list` and so on, or run `chmod +x telemetry/bin/telem` once in your Pivot checkout.
-- **Joint readings are missing when a Python script drives the 3D view.** The robot moves, but the Joints list is empty and **Simulation capture** exports only timestamps. Use the `MuJoCo/joint/…` channels and **Session telemetry** instead.
+- **Joint readings are missing when a Python script drives the 3D view.** The robot moves, but the Joints list is empty and **Simulation capture** exports only timestamps. Use the `MuJoCo/joint/…` channels and a **CSV** or **MCAP** export of **Session telemetry** instead.
 
 ## Still stuck?
 

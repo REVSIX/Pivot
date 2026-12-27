@@ -26,3 +26,20 @@ test('telemetry validates whole batches and provides bounded project-local curso
   assert.equal(window.channels.length,1);assert.equal(window.channels[0].value,1.25)
   assert.equal((await (await fetch(url+'?folder=other')).json()).samples.length,0)
 })
+
+test('telemetry CSV exports have exact headers and quote names that contain commas or quotes', async t => {
+  const app=express()
+  app.use(express.json({limit:'64kb'}),telemetryRoutes())
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening')
+  t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())))
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/telemetry'
+  const samples=[{name:'arm, "left"',unit:'N·m',t:.5,value:2},{name:'torque',unit:'',t:1,value:-1.5}]
+  await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples,folder:'arm'})})
+  const withUnits=await fetch(base+'/export/csv?folder=arm')
+  assert.match(withUnits.headers.get('content-disposition')??'',/pivot-telemetry\.csv/)
+  assert.equal(await withUnits.text(),'Timestamp,Key,Value,Unit\r\n0.5,"arm, ""left""",2,"N·m"\r\n1,"torque",-1.5,""\r\n')
+  const advantageScope=await fetch(base+'/export/csv-advantagescope?folder=arm')
+  assert.equal(advantageScope.headers.get('content-type'),'text/csv; charset=utf-8')
+  assert.match(advantageScope.headers.get('content-disposition')??'',/pivot-telemetry-advantagescope\.csv/)
+  assert.equal(await advantageScope.text(),'Timestamp,Key,Value\r\n0.5,"arm, ""left""",2\r\n1,"torque",-1.5\r\n')
+})

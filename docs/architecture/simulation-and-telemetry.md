@@ -76,7 +76,7 @@ Simulation frames are a separate path. The Debug panel shows them next to SDK si
 
 ### Export
 
-`GET /api/telemetry/export/csv` writes `Timestamp,Key,Value,Unit`. The `telem record` command writes the first three columns. MCAP export sends the samples to `simulator/telemetry_mcap.py`, which writes every signal to one JSON topic, `/pivot/telemetry`. `scripts/csv_to_mcap.py` converts a numeric CSV table and checks the result by reading it back.
+`GET /api/telemetry/export/csv` writes `Timestamp,Key,Value,Unit`. `GET /api/telemetry/export/csv-advantagescope` writes the first three columns, as `telem record` does. MCAP export sends the samples to `simulator/telemetry_mcap.py`, which writes every signal to one JSON topic, `/pivot/telemetry`. `scripts/csv_to_mcap.py` converts a numeric CSV table and checks the result by reading it back.
 
 ## Hardware
 

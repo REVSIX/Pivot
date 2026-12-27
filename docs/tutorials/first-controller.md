@@ -113,7 +113,7 @@ The second fix works perfectly here because the controller knows the exact model
 
 ## 6. Keep the results
 
-Click the download icon in the Telemetry panel and choose **Session telemetry** for a CSV file. To save a video, use the download icon at the top of the Simulation panel. [Exporting clips](../guides/simulation.md#export-an-image-or-clip)
+Click the download icon in the Telemetry panel and choose **CSV with units** for a CSV file. To save a video, use the download icon at the top of the Simulation panel. [Exporting clips](../guides/simulation.md#export-an-image-or-clip)
 
 ## Next
 

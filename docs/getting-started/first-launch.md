@@ -65,7 +65,7 @@ Click **Clear** in the Telemetry panel, so the old run doesn't mix with the new 
 
 ## 7. Export the data
 
-Click the download icon in the Telemetry panel and choose **Session telemetry** to save a CSV. The **MCAP** button beside it saves the same data for tools such as Foxglove.
+Click the download icon in the Telemetry panel and choose **CSV with units** to save a CSV. The **MCAP** button beside it saves the same data for tools such as Foxglove.
 
 Pivot holds telemetry in memory only. Export what you want to keep before you close the window. [Which format should I use?](../guides/telemetry.md#export)
 

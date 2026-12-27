@@ -56,7 +56,15 @@ On Linux and macOS, use `python -m telem` in place of `telem`. [Why?](../trouble
 
 ### Session telemetry (CSV)
 
-One row per sample:
+Session telemetry offers two CSV exports, both with one row per sample. **CSV for AdvantageScope** (`pivot-telemetry-advantagescope.csv`) has the same three columns as `telem record`:
+
+```text
+Timestamp,Key,Value
+0.002,"tracking_error",1
+0.002,"torque",8
+```
+
+**CSV with units** (`pivot-telemetry.csv`) adds a Unit column for spreadsheets and scripts. AdvantageScope reads that extra column as signals named Key, Value, and Unit:
 
 ```text
 Timestamp,Key,Value,Unit
