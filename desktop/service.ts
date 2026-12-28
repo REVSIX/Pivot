@@ -20,7 +20,7 @@ input.on('line',async command=>{
   started = true
   try {
     workbench = await createWorkbench({root})
-    const { server } = workbench
+    const { server, access } = workbench
     let port = Number(portString)
     server.on('error', (error: NodeJS.ErrnoException) => {
       if (!server.listening && port > 0 && error.code === 'EADDRINUSE') {
@@ -33,7 +33,10 @@ input.on('line',async command=>{
     })
     server.once('listening', () => {
       const address = server.address()
-      if(address && typeof address !== 'string') console.log('PIVOT_READY '+address.port)
+      if(address && typeof address !== 'string') {
+        // Only the parent reads this pipe. Don't log the line or copy it into an error.
+        console.log('PIVOT_READY '+address.port+' '+access.launch())
+      }
     })
     server.listen(port, '127.0.0.1')
   } catch(error) {

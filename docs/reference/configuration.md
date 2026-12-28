@@ -57,7 +57,7 @@ Programs started in Pivot can read these. Only `PIVOT_PYTHON` is meant for every
 | `PIVOT_TELEMETRY_URL`, `PIVOT_TELEMETRY_TOKEN`, `PIVOT_TELEMETRY_FOLDER` | How the SDK reaches Pivot |
 | `PIVOT_SIMULATOR_DIR` | Pivot's simulation code |
 
-`PIVOT_TELEMETRY_TOKEN` gives access to the running Pivot window, including its files and terminals. Don't print it or put it in logs. It changes each time Pivot starts.
+`PIVOT_TELEMETRY_TOKEN` lets one program send and read its project's telemetry and show its viewer. It can't open files or terminals. Pivot creates one for each terminal and ends it when the terminal closes. Don't put it in logs.
 
 ## Command-line options
 

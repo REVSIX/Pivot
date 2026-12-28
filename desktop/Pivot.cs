@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -239,7 +240,7 @@ namespace PivotDesktop {
         async Task StartService() {
             var exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"node.exe");
             if(!File.Exists(exe)) exe="node.exe";
-            var ready=new TaskCompletionSource<int>();
+            var ready=new TaskCompletionSource<Match>();
             var errors=new StringBuilder();
             var process=new Process();
             process.StartInfo=new ProcessStartInfo(exe,"desktop/service.ts "+Quote(root)+" "+port) {
@@ -248,9 +249,11 @@ namespace PivotDesktop {
             };
             process.StartInfo.EnvironmentVariables["PIVOT_DEMO_DIR"]=demo;
             process.OutputDataReceived+=(s,e)=>{
-                int assigned;
-                if(e.Data!=null && e.Data.StartsWith("PIVOT_READY ") && Int32.TryParse(e.Data.Substring(12),out assigned))
-                    ready.TrySetResult(assigned);
+                if(e.Data==null || !e.Data.StartsWith("PIVOT_READY")) return;
+                // The line carries a secret, so never put it in a message or a file.
+                var line=Regex.Match(e.Data,"^PIVOT_READY ([0-9]{1,5}) ([0-9a-f]{64})$");
+                if(line.Success) ready.TrySetResult(line);
+                else ready.TrySetException(new InvalidOperationException("The local service sent an invalid startup message."));
             };
             process.ErrorDataReceived+=(s,e)=>{ if(e.Data!=null) lock(errors) { if(errors.Length<4000) errors.AppendLine(e.Data); } };
             process.EnableRaisingEvents=true;
@@ -265,9 +268,11 @@ namespace PivotDesktop {
             catch { process.Kill(); throw; }
             process.BeginOutputReadLine();process.BeginErrorReadLine();process.StandardInput.WriteLine("start");
             if(await Task.WhenAny(ready.Task,Task.Delay(20000))!=ready.Task) throw new TimeoutException("Timed out waiting for the local service.");
-            port=await ready.Task;
+            var started=await ready.Task;
+            port=Int32.Parse(started.Groups[1].Value);
             origin="http://127.0.0.1:"+port;
-            Save();web.CoreWebView2.Navigate(origin+"/");
+            // The query forces a page load when the port is unchanged. Only the fragment holds the secret.
+            Save();web.CoreWebView2.Navigate(origin+"/?start="+DateTime.UtcNow.Ticks+"#launch="+started.Groups[2].Value);
         }
         void StopService() {
             var old=service;service=null;

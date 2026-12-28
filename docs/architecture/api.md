@@ -4,7 +4,9 @@ This API is internal to Pivot 0.5.0. It has no version and can change in any rel
 
 ## Access
 
-`GET /api/session` returns a token that is created at startup. Every other route needs it in the `X-Pivot-Token` header. Requests must use the exact `127.0.0.1:port` host. See [security and trust](security.md).
+`POST /api/session/exchange` trades a one-time launch secret, sent as `{"launch": "…"}` with the page's origin, for `{"token": "…"}`. It is the only route that works without a credential. Every other route needs a token in the `X-Pivot-Token` header, and requests must use the exact `127.0.0.1:port` host.
+
+A token has one scope. `workspace` belongs to a Pivot window. `telemetry` belongs to one program that Pivot started, and works only for that program's project. Routes in the table need `workspace` unless they say otherwise. A missing, ended, or wrong credential returns 403. See [security and trust](security.md) for how each is created and ended.
 
 Paths use `/` and are relative. `folder` is relative to the workspace root, and `path` or `file` is relative to `folder`. Errors return `{"error": "message"}`.
 
@@ -12,6 +14,8 @@ Paths use `/` and are relative. `folder` is relative to the workspace root, and 
 
 | Route | Purpose | Effect |
 | --- | --- | --- |
+| `GET /api/session` | The folder to open first | Read |
+| `POST /api/session/launch` | A new launch secret for another window | Changes memory |
 | `GET /api/project?folder` | Project summary | Read |
 | `GET /api/tree?folder&path` | One directory, up to 2,048 entries | Read |
 | `GET /api/file?folder&path` | UTF-8 text up to 256 KiB, with its revision hash | Read |
@@ -21,8 +25,8 @@ Paths use `/` and are relative. `folder` is relative to the workspace root, and 
 | `POST /api/clone` | Clone into a new folder | Changes files, uses the network |
 | `GET /api/tasks?folder` | Available tasks | Read |
 | `GET /api/platformio?folder` | Environments and devices | Runs PlatformIO queries |
-| `GET /api/telemetry?folder&after` | Samples after a cursor, latest value per signal, bounded `rejected` names, `rejectedOverflow`, and `signalLimit` | Read |
-| `POST /api/telemetry` | Add 1 to 128 samples; returns `{ cursor, count, rejected }` with accepted sample count and distinct rejected names | Changes memory |
+| `GET /api/telemetry?folder&after` | Samples after a cursor, latest value per signal, bounded `rejected` names, `rejectedOverflow`, and `signalLimit`. Either scope | Read |
+| `POST /api/telemetry` | Add 1 to 128 samples; returns `{ cursor, count, rejected }` with accepted sample count and distinct rejected names. `telemetry` only | Changes memory |
 | `POST /api/telemetry/clear` | Drop a project's samples | Changes memory |
 | `GET /api/telemetry/export/csv`, `/csv-advantagescope`, or `/mcap` | Download retained samples | Read |
 | `POST /api/sim/preview` | Compile a model and return its first pose | Starts a short worker |
@@ -30,7 +34,7 @@ Paths use `/` and are relative. `folder` is relative to the workspace root, and 
 | `GET /api/sim/:id?after` | New frames and state | Read |
 | `POST /api/sim/:id/action` | `play`, `pause`, `step`, `reset`, `speed`, `stop`, `close` | Controls the run. `stop` applies only to external viewers |
 | `GET /api/sim/active?folder&run` | Find an external viewer session | Read |
-| `POST /api/sim/external`, `/external/frame`, `/external/close` | Used by the Python viewer adapters | Changes memory |
+| `POST /api/sim/external`, `/external/frame`, `/external/heartbeat`, `/external/close` | Used by the Python viewer adapters. `telemetry` only. Returns 409 while another model or viewer is live | Changes memory |
 | `POST /api/run` | Older eight-second batch run | Starts a worker |
 | `GET /api/themes/monkeytype` | Theme catalog | Uses the network |
 
@@ -38,7 +42,7 @@ Request bodies are limited to 2 MB. Only one file or Git change runs at a time i
 
 ## WebSocket sessions
 
-Connect to `/editor` or `/terminal` with the subprotocol `pivot.<token>` and the page's origin. Query parameters choose what to start:
+Connect to `/editor` or `/terminal` with the subprotocol `pivot.<token>`, using a `workspace` token, and the page's origin. Query parameters choose what to start:
 
 | Endpoint | Parameters |
 | --- | --- |

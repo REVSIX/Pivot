@@ -1,6 +1,5 @@
 import express from 'express'
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { base } from '../scripts/runtime.mjs'
@@ -12,16 +11,17 @@ import { createTelemetry } from './telemetry.ts'
 import { platformioRoutes } from './platformio.ts'
 import { liveSimulationRoutes } from './live-simulation.ts'
 import { monkeytypeThemes } from './monkeytype.ts'
+import { createAccess, routeScopes } from './access.ts'
 
-export async function createWorkbench(options: { root: string; dev?: boolean }) {
+export async function createWorkbench(options: { root: string; dev?: boolean; launchMs?: number }) {
   const root = await realpath(options.root)
   if (!(await stat(root)).isDirectory()) throw new Error('Workspace root must be a folder.')
   const app = express()
   const server = createServer(app)
-  const token = randomBytes(32).toString('hex')
+  const access = createAccess({ launchMs: options.launchMs })
   const host = () => '127.0.0.1:' + (server.address() as { port: number })?.port
   const telemetry = createTelemetry()
-  const closeEditor = attachEditor(server, root, token, host, options.dev, telemetry.ingestSerial, telemetry.serialMonitor)
+  const closeEditor = attachEditor(server, root, access, host, options.dev, telemetry.ingestSerial, telemetry.serialMonitor)
   let simulation: AbortController | null = null
   app.disable('x-powered-by')
   app.use((req, res, next) => {
@@ -49,19 +49,35 @@ export async function createWorkbench(options: { root: string; dev?: boolean }) 
     res.set('Cache-Control', 'no-store')
     next()
   })
-  app.get('/api/session', (_, res) =>
-    res.json({ token, initial: root === path.dirname(example) ? 'pendulum' : '.' }),
-  )
+  // The only route that needs no credential. Everything after the next handler does.
+  app.post('/api/session/exchange', (req, res, next) => {
+    if (req.headers.origin === 'http://' + host() && req.is('application/json')) return next()
+    res.status(403).json({ error: 'Open Pivot from its own window.' })
+  }, express.json({ limit: '1kb' }), (req, res) => {
+    res.json({ token: access.exchange(req.body?.launch) })
+  })
   app.use('/api', (req, res, next) => {
-    if (req.get('X-Pivot-Token') !== token) {
-      res.status(403).json({ error: 'Reload to reconnect to Pivot.' })
+    const grant = access.find(req.get('X-Pivot-Token'))
+    if (!grant) {
+      res.status(403).json({ error: 'This session has no access to Pivot. Restart Pivot to get a new link.' })
       return
     }
+    const scopes = routeScopes(req.method, req.path)
+    if (!scopes?.includes(grant.scope)) {
+      if (scopes || grant.scope !== 'workspace') res.status(403).json({ error: 'This access does not allow that request.' })
+      else res.status(404).json({ error: 'Unknown API route.' })
+      return
+    }
+    res.locals.grant = grant
     next()
   })
   app.use('/api', express.json({ limit: '2mb' }))
+  app.get('/api/session', (_, res) =>
+    res.json({ initial: root === path.dirname(example) ? 'pendulum' : '.' }),
+  )
+  app.post('/api/session/launch', (_, res) => res.json({ launch: access.launch() }))
   app.get('/api/themes/monkeytype',async(_,res)=>res.json(await monkeytypeThemes()))
-  const live = liveSimulationRoutes(root,host,token)
+  const live = liveSimulationRoutes(root,host,access)
   app.use('/api', projectRoutes(root), platformioRoutes(root), telemetry.router, live.router)
   app.get('/api/project', async (req, res) => {
     res.json(await project(root, typeof req.query.folder === 'string' ? req.query.folder : '.'))
@@ -87,6 +103,8 @@ export async function createWorkbench(options: { root: string; dev?: boolean }) 
     const { createServer: vite } = await import('vite')
     const dev = await vite({
       configFile: path.join(base, 'vite.config.ts'),
+      // The default loader writes a temporary file that makes `node --watch` restart forever.
+      configLoader: 'native',
       root: path.join(base, 'client'),
       server: {
         middlewareMode: true,
@@ -106,10 +124,12 @@ export async function createWorkbench(options: { root: string; dev?: boolean }) 
   }) as express.ErrorRequestHandler)
   return {
     server,
+    access,
     close: async () => {
       simulation?.abort()
       live.close()
       closeEditor()
+      access.close()
       await closeDev?.()
       server.closeAllConnections()
       if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))

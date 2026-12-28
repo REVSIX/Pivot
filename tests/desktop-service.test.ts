@@ -5,18 +5,16 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { createWorkbench } from '../server/app.ts'
+import { exchange, openWorkbench } from './session.ts'
 
 test('a busy saved port opens an independent desktop service and leaves the original running', async (t) => {
   const root = path.join(import.meta.dirname, '../examples/pendulum')
   const original = await createWorkbench({ root })
   t.after(() => original.close())
-  original.server.listen(0, '127.0.0.1')
-  await once(original.server, 'listening')
-  const address = original.server.address()
-  assert.ok(address && typeof address === 'object')
-  const session = async (port: number) =>
-    (await (await fetch(`http://127.0.0.1:${port}/api/session`)).json()).token
-  const firstToken = await session(address.port)
+  const first = await openWorkbench(original)
+  const address = { port: Number(new URL(first.origin).port) }
+  const status = async (origin: string, token: string) =>
+    (await fetch(origin + '/api/session', { headers: { 'X-Pivot-Token': token } })).status
 
   const service = spawn(process.execPath, [
     path.join(import.meta.dirname, '../desktop/service.ts'), root, String(address.port),
@@ -31,14 +29,18 @@ test('a busy saved port opens an independent desktop service and leaves the orig
   service.stderr.on('data', data => { errors += data })
   service.stdin.write('start\n')
   const ready = await lines[Symbol.asyncIterator]().next()
-  const match = /^PIVOT_READY (\d+)$/.exec(ready.value ?? '')
+  const match = /^PIVOT_READY (\d+) ([0-9a-f]{64})$/.exec(ready.value ?? '')
   assert.ok(match, errors || 'Service did not report its assigned port')
   const assigned = Number(match[1])
   assert.notEqual(assigned, address.port)
-  const secondToken = await session(assigned)
-  assert.ok(secondToken)
-  assert.notEqual(secondToken, firstToken)
+  const origin = 'http://127.0.0.1:' + assigned
+  const token = await exchange(origin, match[2])
+  await assert.rejects(exchange(origin, match[2]), /403/)
+  assert.equal(await status(origin, token), 200)
+  assert.equal(await status(origin, first.token), 403)
+  assert.equal(await status(first.origin, token), 403)
   service.stdin.write('stop\n')
   assert.equal((await closed)[0], 0)
-  assert.equal(await session(address.port), firstToken)
+  assert.equal(await status(first.origin, first.token), 200)
+  assert.ok(!errors.includes(match[2]) && !errors.includes(token), 'credentials must stay out of the error output')
 })

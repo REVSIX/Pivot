@@ -13,22 +13,22 @@ sequenceDiagram
   H->>S: "start"
   S->>A: Create routes and sessions
   A-->>S: Listening on 127.0.0.1
-  S-->>H: "PIVOT_READY port"
-  H->>U: Open http://127.0.0.1:port
-  U->>A: GET /api/session
-  A-->>U: Session token
+  S-->>H: "PIVOT_READY port secret"
+  H->>U: Open http://127.0.0.1:port with the secret in the fragment
+  U->>A: POST /api/session/exchange
+  A-->>U: Workspace token
   U->>A: Load project, start editor and one terminal
 ```
 
-From a checkout, `server/main.ts` calls `createWorkbench` directly. The default port is 4317, and `--root` selects the workspace. `--dev` adds Vite as middleware on the same port.
+From a checkout, `server/main.ts` calls `createWorkbench` directly. The default port is 4317, and `--root` selects the workspace. It prints a link with a launch secret that works once. `--dev` adds Vite as middleware on the same port. Saving a server file restarts the service, so open the new link it prints. The Docker image only runs a batch simulation and has no service to open.
 
 The desktop host picks a profile slot with a mutex, copies the pendulum example on first launch, and reads the last root and port from `window.xml`. If the saved port is busy, `service.ts` asks the system for a free one. The host waits up to 20 seconds for `PIVOT_READY`.
 
-In the UI, `boot()` in `client/src/main.ts` applies the theme, gets the token, and calls `loadProject`. It also requests the optional Monkeytype theme catalog, which the service downloads from GitHub.
+In the UI, `boot()` in `client/src/main.ts` applies the theme, calls `connect()` in `ui.ts` to get access, and calls `loadProject`. It also requests the optional Monkeytype theme catalog, which the service downloads from GitHub.
 
 ## Shutdown
 
-`createWorkbench` returns `close()`. It aborts a batch run, stops simulation workers, closes editor and terminal sockets, stops Vite, and closes the HTTP server.
+`createWorkbench` returns `close()`. It aborts a batch run, stops simulation workers, closes editor and terminal sockets, revokes all access, stops Vite, and closes the HTTP server.
 
 The Windows host asks the page whether it can close by dispatching `beforeunload`. It then sends `stop`, waits up to 1.8 seconds, and closes the job object. Windows ends every remaining child when the job closes, which also covers a host crash. Anything that must outlive Pivot can't be started by the service.
 

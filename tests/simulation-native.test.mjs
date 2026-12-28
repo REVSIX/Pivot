@@ -13,6 +13,8 @@ import { liveSimulationRoutes } from '../server/live-simulation.ts'
 import { FrameBuffer } from '../server/frame-buffer.ts'
 import { telemetryEnv,telemetryRoutes } from '../server/telemetry.ts'
 import { createWorkbench } from '../server/app.ts'
+import { createAccess } from '../server/access.ts'
+import { openWorkbench } from './session.ts'
 import { WebSocket } from 'ws'
 
 const exec=promisify(execFile)
@@ -45,11 +47,8 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 print("Passive viewer script completed")
 `)
   const wb=await createWorkbench({root})
-  wb.server.listen(0,'127.0.0.1')
-  await once(wb.server,'listening')
   t.after(async()=>{await wb.close();await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100})})
-  const origin='http://127.0.0.1:'+wb.server.address().port
-  const {token}=await (await fetch(origin+'/api/session')).json()
+  const {origin,token}=await openWorkbench(wb)
   const run=randomUUID()
   const query=new URLSearchParams({folder:'.',runFile:'passive demo.py',embedded:run,args:JSON.stringify(['--label','two words'])})
   const ws=new WebSocket(origin.replace('http:','ws:')+'/terminal?'+query,'pivot.'+token,{origin})
@@ -71,8 +70,9 @@ print("Passive viewer script completed")
 })
 async function service(t,root=path.join(base,'examples'),timing={}) {
   const workspace=await realpath(root)
-  const token='native-test-token',app=express(),live=liveSimulationRoutes(workspace,()=>host,token,timing)
-  app.use((req,res,next)=>req.get('X-Pivot-Token')===token?next():res.status(403).end())
+  const access=createAccess(),app=express(),live=liveSimulationRoutes(workspace,()=>host,access,timing)
+  const token=access.exchange(access.launch()),producer=access.producer('pendulum',timing.run)
+  app.use((req,res,next)=>{res.locals.grant=access.find(req.get('X-Pivot-Token'));res.locals.grant?next():res.status(403).end()})
   app.use((req,res,next)=>timing.stall?.(req.path)?setTimeout(()=>res.status(503).end(),800):next())
   app.use('/api',express.json({limit:'64kb'}),live.router,telemetryRoutes())
   const server=app.listen(0,'127.0.0.1')
@@ -81,11 +81,11 @@ async function service(t,root=path.join(base,'examples'),timing={}) {
   const host='127.0.0.1:'+server.address().port
   async function call(suffix,body){
     const res=await fetch('http://'+host+'/api/'+suffix,{method:body?'POST':'GET',
-      headers:{'Content-Type':'application/json','X-Pivot-Token':token},body:body&&JSON.stringify(body)})
+      headers:{'Content-Type':'application/json','X-Pivot-Token':suffix.startsWith('sim/external')?producer.token:token},body:body&&JSON.stringify(body)})
     if(!res.ok)throw new Error((await res.text())+' HTTP '+res.status)
     return res.json()
   }
-  return {call,env:{...process.env,...telemetryEnv('pendulum',host,token)}}
+  return {call,access,env:{...process.env,...telemetryEnv('pendulum',host,producer.token)}}
 }
 test('model preview reads the initial pose without executing a project controller',async t=>{
   const root=await mkdtemp(path.join(tmpdir(),'pivot-preview-test-'))
@@ -182,6 +182,31 @@ test('terminal viewer keeps a monotonic cursor across resets and rejects malform
   assert.equal(buffer.cursor(),cursor+1);assert.equal(buffer.epoch,1)
   assert.deepEqual(buffer.snapshot(cursor).frames.map(f=>f.t),[0])
 })
+test('a playing model keeps the view, and a project worker loses access when it ends',async t=>{
+  const {call}=await service(t)
+  const model=await call('sim/open',{folder:'pendulum',file:'pendulum.xml'})
+  const viewer={folder:'pendulum',capture:model.capture}
+  await call('sim/'+model.id+'/action',{action:'play'})
+  await assert.rejects(call('sim/external',viewer),/HTTP 409/)
+  await call('sim/'+model.id+'/action',{action:'pause'})
+  assert.ok((await call('sim/external',viewer)).id)
+
+  const root=await mkdtemp(path.join(tmpdir(),'pivot-worker-access-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  await writeFile(path.join(root,'arm.xml'),'<mujoco/>')
+  await writeFile(path.join(root,'train.py'),`# --pivot-live
+import os, urllib.request
+token = os.environ["PIVOT_TELEMETRY_TOKEN"]
+request = urllib.request.Request(os.environ["PIVOT_TELEMETRY_URL"] + "/api/telemetry?folder=.", headers={"X-Pivot-Token": token})
+with urllib.request.urlopen(request) as response:
+    assert response.status == 200
+open("token.txt", "w").write(token)
+raise RuntimeError("worker ended")
+`)
+  const project=await service(t,root)
+  await assert.rejects(project.call('sim/open',{folder:'.',file:'arm.xml'}),/worker ended/)
+  assert.equal(project.access.find(await readFile(path.join(root,'token.txt'),'utf8')),undefined)
+})
 test('external viewer silence is stale, not stopped, and heartbeat delivers Stop',async t=>{
   const {call}=await service(t,undefined,{staleMs:50})
   const capture=await call('sim/preview',{folder:'pendulum',file:'pendulum.xml'})
@@ -198,10 +223,11 @@ const longViewerTest=process.env.PIVOT_LONG_VIEWER_TEST==='1'
 for(const embedded of [false,true])test((embedded?'embedded':'terminal')+' viewer survives a stalled service and slow sync; Stop reaches the loop',{timeout:longViewerTest?70000:20000},async t=>{
   const slowSeconds=longViewerTest?45:1.6
   let blocked=false
-  const {call,env}=await service(t,undefined,{staleMs:600,stall:route=>blocked&&route.startsWith('/api/sim/external')})
+  const run=randomUUID()
+  const {call,env}=await service(t,undefined,{staleMs:600,run,stall:route=>blocked&&route.startsWith('/api/sim/external')})
   const dir=await mkdtemp(path.join(tmpdir(),'pivot-viewer-contact-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
-  const script=path.join(dir,'loop.py'), run=randomUUID()
+  const script=path.join(dir,'loop.py')
   await writeFile(script,`
 import time
 import mujoco

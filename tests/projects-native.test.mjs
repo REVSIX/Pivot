@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { createWorkbench } from '../server/app.ts'
+import { openWorkbench } from './session.ts'
 
 async function until(check, ms = 30000) {
   const end = Date.now() + ms
@@ -24,10 +24,7 @@ test(
     await writeFile(path.join(root, 'first.txt'), 'HELLO_FIRST\n')
     await writeFile(path.join(root, 'second.txt'), 'HELLO_SECOND\n')
     const wb = await createWorkbench({ root })
-    wb.server.listen(0, '127.0.0.1')
-    await once(wb.server, 'listening')
-    const origin = 'http://127.0.0.1:' + wb.server.address().port
-    const { token } = await (await fetch(origin + '/api/session')).json()
+    const { origin, token } = await openWorkbench(wb)
     const sockets = []
     t.after(async () => {
       for (const ws of sockets) ws.close()
