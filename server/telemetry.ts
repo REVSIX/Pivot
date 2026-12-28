@@ -5,7 +5,7 @@ import { base, pythonPath } from '../scripts/runtime.mjs'
 import { Fault } from './workspace.ts'
 import type { SerialReading } from './serial-telemetry.ts'
 
-export interface Point {seq:number; name:string; t:number; value:number; unit:string; source?:'serial'}
+export interface Point {seq:number; name:string; t:number; value:number|null; unit:string; source?:'serial'}
 function mcap(samples:Point[]){
   const python=pythonPath()
   if(!python)throw new Fault('Configure the Pivot Python environment to export MCAP.',503)
@@ -27,7 +27,7 @@ function mcap(samples:Point[]){
 
 function telemetryCsv(samples:Point[]){
   const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"'
-  return ['Timestamp,Key,Value,Unit',...samples.map(p=>[p.t,quote(p.name),p.value,quote(p.unit)].join(','))].join('\r\n')+'\r\n'
+  return ['Timestamp,Key,Value,Unit',...samples.map(p=>[p.t,quote(p.name),p.value??'',quote(p.unit)].join(','))].join('\r\n')+'\r\n'
 }
 
 const CAPACITY=8192
@@ -72,7 +72,7 @@ function points(value:unknown):Omit<Point,'seq'>[]{
   if(!Array.isArray(value)||!value.length||value.length>128)throw new Fault('Send 1–128 samples per batch.')
   return value.map(p=>{
     if(!p||typeof p.name!=='string'||!p.name.trim()||p.name.length>96||/[\x00-\x1f]/.test(p.name)||
-       typeof p.t!=='number'||!Number.isFinite(p.t)||p.t<0||typeof p.value!=='number'||!Number.isFinite(p.value)||
+       typeof p.t!=='number'||!Number.isFinite(p.t)||p.t<0||(p.value!==null&&(typeof p.value!=='number'||!Number.isFinite(p.value)))||
        typeof p.unit!=='string'||p.unit.length>24||/[\x00-\x1f]/.test(p.unit))throw new Fault('Invalid numerical telemetry sample.')
     return {name:p.name,t:p.t,value:p.value,unit:p.unit}
   })

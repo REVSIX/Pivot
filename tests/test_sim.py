@@ -135,3 +135,79 @@ class SimulationTest(unittest.TestCase):
         # Callers that omit ctrlrange keep the old ±6 N·m clamp.
         self.assertEqual(real_torque(0.0, 0.0, 10.0), 6.0,
                          msg="torque without ctrlrange should keep the ±6 N·m clamp")
+
+
+class TelemetrySDKTest(unittest.TestCase):
+    def setUp(self):
+        import contextlib
+        import io
+        import queue
+        sys.path.insert(0, str(ROOT / "telemetry"))
+        import ide_telem
+        self.ide = ide_telem
+        self.stderr = io.StringIO()
+        self.pending = queue.Queue()
+        # No network or sender thread: examine exactly what log queues.
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(contextlib.redirect_stderr(self.stderr))
+        for name, value in {
+            "_enabled": True, "_thread": object(), "_pending": self.pending,
+            "_invalid": 0, "_warned": set(), "_dropped": 0,
+        }.items():
+            stack.enter_context(mock.patch.object(ide_telem, name, value, create=True))
+        stack.enter_context(mock.patch.dict(os.environ, {"PIVOT_TELEMETRY_STRICT": "0"}))
+
+    def test_bad_values_do_not_crash_and_queue_null_markers(self):
+        for value in (float("nan"), float("inf"), None, "text", "12", True):
+            self.assertFalse(self.ide.log("tracking_error", value, timestamp=1))
+        self.assertEqual(self.ide.stats()["invalid"], 6)
+        self.assertEqual(self.stderr.getvalue().count("tracking_error"), 1)
+        for _ in range(6):
+            self.assertEqual(self.pending.get_nowait(),
+                             {"name": "tracking_error", "value": None, "t": 1.0, "unit": ""})
+
+    def test_bad_metadata_is_not_sent(self):
+        for name, timestamp in (("x", -1), ("x", float("nan")), ("x" * 97, 0),
+                                ("   ", 0), ("x\n", 0)):
+            self.assertFalse(self.ide.log(name, 7, timestamp=timestamp))
+        self.assertEqual(self.ide.stats()["invalid"], 5)
+        self.assertTrue(self.pending.empty())
+
+    def test_numpy_scalars_and_single_element_arrays(self):
+        import numpy as np
+        for value in (np.float64(1.5), np.array(1.5), np.array([1.5])):
+            self.assertTrue(self.ide.log("sensor", value))
+            self.assertEqual(self.pending.get_nowait()["value"], 1.5)
+        for value in (np.array([1, 2]), np.bool_(True)):
+            self.assertFalse(self.ide.log("sensor", value))
+            self.assertIsNone(self.pending.get_nowait()["value"])
+
+    def test_explicit_none_and_inferred_name(self):
+        self.assertFalse(self.ide.log("explicit", None))
+        self.assertEqual(self.pending.get_nowait()["name"], "explicit")
+        amount = 5.25
+        self.assertTrue(self.ide.log(amount))
+        self.assertEqual(self.pending.get_nowait()["name"], "amount")
+
+    def test_strict_mode_and_disabled_telemetry(self):
+        with mock.patch.dict(os.environ, {"PIVOT_TELEMETRY_STRICT": "1"}):
+            with self.assertRaises(ValueError):
+                self.ide.log("x", float("nan"))
+            self.assertTrue(self.pending.empty())
+            with mock.patch.object(self.ide, "_enabled", False):
+                self.assertFalse(self.ide.log("x", None))
+        self.assertEqual(self.ide.stats()["invalid"], 1)
+
+    def test_terminal_graph_displays_invalid_values(self):
+        import contextlib
+        import io
+        import telem
+        data = {"samples": [{"name": "x", "value": v} for v in (1.0, None, 3.0)]}
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            telem.graph(data, ["x"])
+            telem.graph({"samples": [{"name": "x", "value": None}]}, ["x"])
+        self.assertIn("?", output.getvalue())
+        self.assertIn("no finite samples", output.getvalue())
+        self.assertEqual(telem.format_value(None), "invalid")

@@ -18,7 +18,7 @@ def main():
         payload = {
             "timestamp": float(sample["t"]),
             "key": sample["name"],
-            "value": float(sample["value"]),
+            "value": None if sample["value"] is None else float(sample["value"]),
             "unit": sample["unit"],
         }
         records.append((nanoseconds, payload))
@@ -31,7 +31,7 @@ def main():
         "PivotTelemetryPoint",
         "jsonschema",
         b'{"type":"object","properties":{"timestamp":{"type":"number"},"key":{"type":"string"},'
-        b'"value":{"type":"number"},"unit":{"type":"string"}},"required":["timestamp","key","value","unit"]}',
+        b'"value":{"type":["number","null"]},"unit":{"type":"string"}},"required":["timestamp","key","value","unit"]}',
     )
     channel = writer.register_channel("/pivot/telemetry", "json", schema)
     for timestamp, payload in sorted(records, key=lambda record: record[0]):
