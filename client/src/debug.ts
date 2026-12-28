@@ -33,12 +33,12 @@ export class DebugView{
  else if(monitorChanged)this.paint()}
  catch(e){if(generation===this.generation&&!this.logs.some(x=>x.msg.includes('SDK unavailable')))this.log('SDK unavailable · '+String(e))}finally{this.pending=false}}
  log(msg:string){this.logs.push({t:new Date().toLocaleTimeString('en-GB'),msg});if(this.logs.length>160)this.logs.shift();if(this.tab==='logs')this.paint()}
- async export(format:'csv'|'mcap'){
+ async export(format:'csv'|'csv-advantagescope'|'mcap'){
   if(!this.scope)return
   const url='/api/'+query('telemetry/export/'+format,{folder:this.scope})
   const response=await fetch(url,{headers:{'X-Pivot-Token':token}})
   if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||'Export failed.')
-  download(await response.blob(),'pivot-telemetry.'+format)
+  download(await response.blob(),format==='csv'?'pivot-telemetry.csv':format==='csv-advantagescope'?'pivot-telemetry-advantagescope.csv':'pivot-telemetry.mcap')
   message('Exported '+response.headers.get('X-Pivot-Samples')+' telemetry samples.')
  }
  async clear(){

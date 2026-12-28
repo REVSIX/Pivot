@@ -25,9 +25,12 @@ function mcap(samples:Point[]){
   })
 }
 
-function telemetryCsv(samples:Point[]){
+function telemetryCsv(samples:Point[],units:boolean){
   const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"'
-  return ['Timestamp,Key,Value,Unit',...samples.map(p=>[p.t,quote(p.name),p.value??'',quote(p.unit)].join(','))].join('\r\n')+'\r\n'
+  if(units)return ['Timestamp,Key,Value,Unit',...samples.map(p=>[p.t,quote(p.name),p.value??'',quote(p.unit)].join(','))].join('\r\n')+'\r\n'
+  // AdvantageScope 26 splits on LF and comma instead of interpreting CSV quoting.
+  const key=(name:string)=>name.replaceAll('%','%25').replaceAll(',','%2C')
+  return ['Timestamp,Key,Value',...samples.map(p=>[p.t,key(p.name),p.value??'null'].join(','))].join('\n')+'\n'
 }
 
 const CAPACITY=8192
@@ -105,12 +108,13 @@ export function createTelemetry(){
   })
   router.get('/telemetry/export/:format',async(req,res)=>{
     const format=req.params.format
-    if(format!=='csv'&&format!=='mcap')throw new Fault('Choose CSV or MCAP.',404)
+    if(format!=='csv'&&format!=='csv-advantagescope'&&format!=='mcap')throw new Fault('Choose CSV, CSV for AdvantageScope, or MCAP.',404)
     const samples=scopes.get(scope(req.query.folder??'.'))?.snapshot(0).samples
     if(!samples?.length)throw new Fault('No telemetry to export.',404)
-    const data=format==='csv'?telemetryCsv(samples):await mcap(samples)
-    res.attachment('pivot-telemetry.'+format)
-      .type(format==='csv'?'text/csv':'application/octet-stream')
+    const data=format==='mcap'?await mcap(samples):telemetryCsv(samples,format==='csv')
+    const name=format==='csv'?'pivot-telemetry.csv':format==='csv-advantagescope'?'pivot-telemetry-advantagescope.csv':'pivot-telemetry.mcap'
+    res.attachment(name)
+      .type(format==='mcap'?'application/octet-stream':'text/csv')
       .set('X-Pivot-Samples',String(samples.length)).send(data)
   })
   return {router,serialMonitor(folder: string, open: boolean){

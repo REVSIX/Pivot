@@ -371,7 +371,8 @@ export class Instrument{
  exportCsv(){
   choices('Export CSV',[
    ...(this.capture&&this.state!=='Preview'?[{label:'Simulation capture',do:()=>this.exportCapture()}]:[]),
-   {label:'Session telemetry',do:()=>this.debug.export('csv')},
+   {label:'CSV for AdvantageScope',do:()=>this.debug.export('csv-advantagescope')},
+   {label:'CSV with units',do:()=>this.debug.export('csv')},
   ])
  }
  private exportCapture(){if(!this.capture){message('Run a model first.');return}download(csv(this.capture),this.file.replace(/.*\//,'').replace(/\.xml$/i,'')+'.csv');this.debug.log('Exported AdvantageScope capture')}

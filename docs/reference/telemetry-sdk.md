@@ -57,7 +57,15 @@ On Linux and macOS, use `python -m telem` in place of `telem`. [Why?](../trouble
 
 ### Session telemetry (CSV)
 
-One row per sample:
+Session telemetry offers two CSV exports, both with one row per sample. **CSV for AdvantageScope** (`pivot-telemetry-advantagescope.csv`) uses three columns, LF line endings, and unquoted signal names for AdvantageScope 26.0.0:
+
+```text
+Timestamp,Key,Value
+0.002,tracking_error,1
+0.002,torque,8
+```
+
+**CSV with units** (`pivot-telemetry.csv`) adds a Unit column for spreadsheets and scripts. AdvantageScope reads that extra column as signals named Key, Value, and Unit:
 
 ```text
 Timestamp,Key,Value,Unit
@@ -74,7 +82,7 @@ samples = pd.read_csv("pivot-telemetry.csv")
 table = samples.pivot_table(index="Timestamp", columns="Key", values="Value")
 ```
 
-Invalid values have an empty `Value` field in both telemetry CSV formats; MCAP stores JSON `null`. Graphs break at invalid values rather than connecting across them.
+**CSV for AdvantageScope** escapes literal `%` as `%25` and commas as `%2C` in names (e.g. `arm, left` becomes `arm%2C left`). This avoids collisions and keeps names reversible, because AdvantageScope 26 does not parse quoted CSV fields. Missing values are written as literal `null`; AdvantageScope skips these readings and may connect or hold the surrounding values. **CSV with units** still preserves exact names with standard CSV quoting and represents invalid values as empty fields; MCAP stores JSON `null`. Pivot's own plots break at invalid values.
 
 Rows are in the order they arrived. If you ran a script twice without clearing, both runs are in the file, and this code averages samples that share a timestamp.
 
@@ -90,7 +98,7 @@ AdvantageScope reads this format.
 
 ### `telem record` (CSV)
 
-One row per sample, without units. AdvantageScope reads this format.
+One row per sample, without units. For AdvantageScope 26, prefer **CSV for AdvantageScope** in the export menu, which handles its parser limitations.
 
 ```text
 Timestamp,Key,Value
