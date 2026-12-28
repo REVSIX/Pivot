@@ -50,12 +50,12 @@ A few things to know:
 - **Call `mj_forward` before opening the viewer.** Pivot frames the camera on the first pose it receives. Without this call that pose is empty, and the robot can end up out of view.
 - **Pace your loop.** MuJoCo runs as fast as it can. Sleep between steps if you want to watch in real time, as the [tutorial](../tutorials/first-controller.md) does.
 - **Pause freezes the picture, not your script.** The physics keeps running. Use **Stop** to end it.
-- **Call `viewer.sync()` at least every 30 seconds.** After a longer gap, Pivot treats the viewer as closed, `is_running()` returns `False`, and your loop ends without an error. This can happen in training scripts.
+- **Call `viewer.sync()` whenever you have a new pose.** A background heartbeat keeps the session alive even while your script trains or holds the viewer lock. If contact is lost, Pivot shows **Stale**; the script keeps running and only the latest pending frame is retained. An explicit Stop reaches the viewer when the service is reachable. If the service is unavailable or restarted with a new session token, stop the script directly in its terminal.
 - **One viewer at a time.** Key callbacks and custom drawing aren't passed through.
 
 Pivot reads the simulation 20 times per second by default. Set `PIVOT_SIM_HZ` from 1 to 60 before starting Pivot to change it. This affects only what you see, not your physics.
 
-To use MuJoCo's full native viewer, run the script from a terminal with `python my_script.py`.
+To use MuJoCo's full native viewer, run the script from a terminal with `python my_script.py`. A terminal script that explicitly imports `pivot_viewer.launch_passive` uses the same background sender as Run file. Its reset request starts a new recording epoch; the script remains responsible for resetting its physics when it observes `reset_requested`.
 
 ## Move around the 3D view
 

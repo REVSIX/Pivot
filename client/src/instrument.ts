@@ -5,7 +5,7 @@ import {api,choices,download,el,message,node,pref,readPref,report,run,type Actio
 import {icon} from './icons.ts'
 import {builtInModel,builtInModels} from '../../shared/models.ts'
 import {exportClip,exportStill,type ClipFormat,type MediaView} from './simulation-media.ts'
-interface Update {offset:number;frames:Frame[];cursor:number;state:string;speed:number;error?:string}
+interface Update {epoch:number;offset:number;frames:Frame[];cursor:number;state:string;speed:number;error?:string}
 type Clip={format:ClipFormat;capture:Capture;start:number;end:number}
 export class Instrument{
  project?:Project;file='';capture?:Capture;index=0;liveId='';cursor=-1;offset=0;state='Reference';camera=createCamera(readPref('projection','3d'));trace=readPref('trajectory',false);showOrigins=readPref('bodyOrigins',false)
@@ -14,6 +14,8 @@ export class Instrument{
  private embeddedRun?:string
  private embeddedSession?:string
  private pendingStop=false
+ private externalStopPending=false
+ private frameEpoch=0
  private clip?:Clip
  private exportingClip=false
  constructor(){this.camera.followRoot=readPref('followRoot',false);bindCamera(el<HTMLCanvasElement>('scene'),this.camera,()=>this.paint());new ResizeObserver(()=>this.paint()).observe(el('scene'))
@@ -41,7 +43,7 @@ export class Instrument{
  el('latest').onclick=()=>{if(this.clip){run(()=>this.seek(this.clip!.end));return}this.stopReplay();this.following=true;this.index=Math.max(0,(this.capture?.frames.length||1)-1);this.paint()}
  el<HTMLSelectElement>('speed').onchange=()=>{if(!this.clip)run(()=>this.act('speed'))}
  el<HTMLInputElement>('timeline').oninput=e=>run(()=>this.seek(+(e.target as HTMLInputElement).value));el('export').onclick=()=>this.exportCsv();el('export-mcap').onclick=()=>run(()=>this.debug.export('mcap'));el('clear-telemetry').onclick=()=>run(()=>this.debug.clear())
- window.addEventListener('pagehide',()=>{if(this.liveId)void fetch('/api/sim/'+this.liveId+'/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Pivot-Token':this.sessionToken},body:'{"action":"close"}'}).catch(()=>{})})
+ window.addEventListener('pagehide',()=>{if(this.liveId&&!this.external)void fetch('/api/sim/'+this.liveId+'/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Pivot-Token':this.sessionToken},body:'{"action":"close"}'}).catch(()=>{})})
  window.setInterval(()=>void this.attachExternal(),500)
  }
  sessionToken=''
@@ -61,7 +63,7 @@ export class Instrument{
   this.info();this.paint()
   if(this.file&&!this.capture)void this.loadPreview(p,this.file,generation)
  }
- async release(keepPendingRun=false){const generation=++this.generation;if(!keepPendingRun)this.embeddedRun=undefined;this.embeddedSession=undefined;this.clip=undefined;this.pendingStop=false;this.previewRequest?.abort();this.previewRequest=undefined;clearInterval(this.timer);this.stopReplay();const id=this.liveId;this.liveId='';this.cursor=-1;this.offset=0;this.following=true;this.external=false;if(id)await api('sim/'+id+'/action',{action:'close'}).catch(()=>{});return generation}
+ async release(keepPendingRun=false){const generation=++this.generation;if(!keepPendingRun)this.embeddedRun=undefined;this.embeddedSession=undefined;this.clip=undefined;this.pendingStop=false;this.externalStopPending=false;this.frameEpoch=0;this.previewRequest?.abort();this.previewRequest=undefined;clearInterval(this.timer);this.stopReplay();const id=this.liveId;this.liveId='';this.cursor=-1;this.offset=0;this.following=true;this.external=false;if(id)await api('sim/'+id+'/action',{action:'close'}).catch(()=>{});return generation}
  prepareEmbedded(run:string){
   this.embeddedRun=run
   this.embeddedSession=undefined
@@ -85,13 +87,13 @@ export class Instrument{
   try{
    const params=new URLSearchParams({folder:this.project.folder})
    if(run)params.set('run',run)
-   const data=await api<{id?:string;capture?:Capture;cursor:number;offset:number;state:string}>('sim/active?'+params)
+   const data=await api<{id?:string;capture?:Capture;epoch:number;cursor:number;offset:number;state:string}>('sim/active?'+params)
    if(!data.id||!data.capture||blocked()||generation!==this.generation||run!==this.embeddedRun)return
    if(run)this.embeddedSession=data.id
    clearInterval(this.timer)
    this.clip=undefined
-   this.stopReplay();this.external=data.state!=='closed';this.liveId=this.external?data.id:'';this.capture=data.capture;this.cursor=data.cursor;this.offset=data.offset;this.index=Math.max(0,data.capture.frames.length-1);this.following=true
-   this.state=data.state==='closed'?'Stopped':data.state==='paused'?'Paused':'Running'
+   this.stopReplay();this.external=data.state!=='closed';this.liveId=this.external?data.id:'';this.capture=data.capture;this.frameEpoch=data.epoch;this.cursor=data.cursor;this.offset=data.offset;this.index=Math.max(0,data.capture.frames.length-1);this.following=true
+   this.state=data.state==='closed'?'Stopped':data.state==='paused'?'Paused':data.state==='stale'?'Stale':'Running'
    this.info();this.paint();if(this.liveId)this.pollLoop()
   }catch{}
  }
@@ -103,7 +105,8 @@ export class Instrument{
   if(!this.liveId&&!this.locked)await this.attachExternal()
   if(this.locked){this.pendingStop=true;return true}
   if(!this.liveId)return replaying
-  if(this.state==='Running')await this.act('pause')
+  if(this.external)await this.act('stop')
+  else if(this.state==='Running')await this.act('pause')
   return true
  }
  private transport(){
@@ -190,31 +193,33 @@ export class Instrument{
  this.locked=true;this.paintTransport();const gen=this.generation
  try{
  if(!this.liveId){if(action==='pause')return
- const opened=await api<{id:string;capture:Capture;cursor:number;offset:number;state:string}>('sim/open',{folder:this.project.folder,file:this.file});if(this.generation!==gen){await api('sim/'+opened.id+'/action',{action:'close'}).catch(()=>{});return}
- this.liveId=opened.id;this.capture=opened.capture;this.cursor=opened.cursor;this.offset=opened.offset;this.index=this.capture.frames.length-1;this.state='Paused';this.info();this.debug.log('MuJoCo loaded '+this.file);this.pollLoop()}
+ const opened=await api<{id:string;capture:Capture;epoch:number;cursor:number;offset:number;state:string}>('sim/open',{folder:this.project.folder,file:this.file});if(this.generation!==gen){await api('sim/'+opened.id+'/action',{action:'close'}).catch(()=>{});return}
+ this.liveId=opened.id;this.capture=opened.capture;this.frameEpoch=opened.epoch;this.cursor=opened.cursor;this.offset=opened.offset;this.index=this.capture.frames.length-1;this.state='Paused';this.info();this.debug.log('MuJoCo loaded '+this.file);this.pollLoop()}
  if(this.pendingStop&&action==='play'){this.pendingStop=false;action='pause'}
- this.stopReplay();if(action!=='pause')this.following=true;const result=await api<Update>('sim/'+this.liveId+'/action',{action,after:this.cursor,speed:Number(el<HTMLSelectElement>('speed').value)});if(gen!==this.generation)return;this.accept(result,action==='reset');this.debug.log('Simulation '+action+' · '+(this.capture?.frames[this.index]?.t??0).toFixed(3)+' s')
+ this.stopReplay();if(action!=='pause')this.following=true;const result=await api<Update>('sim/'+this.liveId+'/action',{action,after:this.cursor,speed:Number(el<HTMLSelectElement>('speed').value)});if(gen!==this.generation)return;this.accept(result);if(action==='stop')this.externalStopPending=false;this.debug.log('Simulation '+action+' · '+(this.capture?.frames[this.index]?.t??0).toFixed(3)+' s')
  }catch(e){
   if(gen!==this.generation)return
   const pending=!!this.embeddedRun&&!this.embeddedSession
   if(!pending){report(e);this.debug.log(String(e))}
-  if(this.liveId){
+  if(this.external){if(action==='stop')this.externalStopPending=true;this.state='Stale';this.paint()}
+  else if(this.liveId){
    const generation=await this.release(pending)
    if(generation===this.generation){this.state='Stopped';this.paint()}
   }
  }finally{
   this.locked=false;this.paintTransport()
-  if(this.pendingStop){this.pendingStop=false;if(this.state==='Running')await this.act('pause')}
+  if(this.pendingStop){this.pendingStop=false;if(this.external)await this.act('stop');else if(this.state==='Running')await this.act('pause')}
  }}
  private pollLoop(){clearInterval(this.timer);this.timer=window.setInterval(()=>void this.poll(),50)}
  private lastPoll=0
- private async poll(){if(!this.liveId||this.locked||this.polling||document.hidden)return;if(this.state!=='Running'&&performance.now()-this.lastPoll<(this.capture?.control==='passive'?500:20000))return
+ private async poll(){if(!this.liveId||this.locked||this.polling||document.hidden)return;if(this.state!=='Running'&&performance.now()-this.lastPoll<(this.external?500:20000))return
  this.polling=true;this.lastPoll=performance.now();const id=this.liveId
  try{
-  const data=await api<Update>('sim/'+id+'?after='+this.cursor)
-  if(id===this.liveId&&!this.locked)this.accept(data)
+  const data=this.externalStopPending?await api<Update>('sim/'+id+'/action',{action:'stop',after:this.cursor}):await api<Update>('sim/'+id+'?after='+this.cursor)
+  if(id===this.liveId&&!this.locked){if(data.state==='closed')this.externalStopPending=false;this.accept(data)}
  }catch(e){
   if(id!==this.liveId)return
+  if(this.external){this.state='Stale';this.paint();return}
   const pending=!!this.embeddedRun&&!this.embeddedSession
   const generation=await this.release(pending)
   if(generation!==this.generation)return
@@ -222,10 +227,12 @@ export class Instrument{
   if(pending)await this.attachExternal()
   else report(e)
  }finally{this.polling=false}}
- private accept(data:Update,reset=false){if(!this.capture)return;if(!reset&&data.cursor<this.cursor)return
+ private accept(data:Update){if(!this.capture||data.epoch<this.frameEpoch||data.cursor<this.cursor)return
+ const reset=data.epoch!==this.frameEpoch;this.frameEpoch=data.epoch
+ if(reset){this.stopReplay();this.clip=undefined;this.following=true}
  if(reset||data.offset>this.cursor+1){this.capture.frames=data.frames.slice();this.offset=data.offset}
  else{const skip=Math.max(0,this.cursor+1-data.offset);this.capture.frames.push(...data.frames.slice(skip));const extra=this.capture.frames.length-2048;if(extra>0){this.capture.frames.splice(0,extra);this.offset+=extra}}
- this.cursor=data.cursor;if(this.following)this.index=Math.max(0,this.capture.frames.length-1);this.state=data.state==='playing'?'Running':data.state==='paused'?'Paused':data.state==='closed'?'Stopped':data.state;if(data.state==='closed'){clearInterval(this.timer);this.liveId='';this.external=false}this.paint();if(data.error)this.debug.log(data.error)}
+ this.cursor=data.cursor;if(this.following)this.index=Math.max(0,this.capture.frames.length-1);this.state=data.state==='playing'?'Running':data.state==='paused'?'Paused':data.state==='closed'?'Stopped':data.state==='stale'?'Stale':data.state;if(data.state==='closed'){clearInterval(this.timer);this.liveId='';this.external=false}this.paint();if(data.error)this.debug.log(data.error)}
  async seek(index:number){this.stopReplay();if(this.state==='Running')await this.act('pause');if(!this.capture)return;this.following=false;this.index=Math.max(this.clip?.start??0,Math.min(index,this.clip?.end??this.capture.frames.length-1));this.paint()}
  info(){el('model-name').textContent=this.capture?.title||builtInModel(this.file)?.label||this.file||'No model';el('joints').replaceChildren();el('actuators').replaceChildren();el('solver').replaceChildren()
  const add=(id:string,label:string,value:string,color?:string)=>{const row=node('div','','field'),left=node('span',label);if(color){const s=node('i','','swatch');s.style.background=color;left.prepend(s)}row.append(left,node('output',value));el(id).append(row)}

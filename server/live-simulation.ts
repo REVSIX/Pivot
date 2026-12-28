@@ -9,6 +9,7 @@ import type { Capture, Frame } from '../client/src/model.ts'
 import { Fault, inside } from './workspace.ts'
 import { telemetryEnv } from './telemetry.ts'
 import { builtInModel } from '../shared/models.ts'
+import { FrameBuffer } from './frame-buffer.ts'
 
 /** A serialized request/reply pipe. Only the compiled-in worker receives commands. */
 class NativeModel {
@@ -40,12 +41,11 @@ class NativeModel {
   stop(){if(!this.dead)this.child.kill('SIGKILL');this.fail('Simulation closed.')}
 }
 
-const HISTORY=2048
 class LiveSession {
   id=randomUUID()
   state:'paused'|'playing'|'error'|'closed'='paused'
   speed=1
-  offset=0
+  buffer:FrameBuffer
   error=''
   private clock=0
   private pendingSeconds=0
@@ -55,14 +55,9 @@ class LiveSession {
   worker:NativeModel
   capture:Capture
   key:string
-  constructor(worker:NativeModel,capture:Capture,key:string){this.worker=worker;this.capture=capture;this.key=key}
-  cursor(){return this.offset+this.capture.frames.length-1}
+  constructor(worker:NativeModel,capture:Capture,key:string){this.worker=worker;this.capture=capture;this.key=key;this.buffer=new FrameBuffer(capture)}
   serial<T>(task:()=>Promise<T>):Promise<T>{const next=this.chain.then(task);this.chain=next.catch(()=>{});return next}
-  private add(frames:Frame[]){
-    this.capture.frames.push(...frames)
-    const overflow=this.capture.frames.length-HISTORY
-    if(overflow>0){this.capture.frames.splice(0,overflow);this.offset+=overflow}
-  }
+
   private async tick(){
     if(this.state!=='playing')return
     const now=performance.now()
@@ -73,7 +68,7 @@ class LiveSession {
     const count=Math.min(64,Math.floor(this.pendingSeconds/period))
     if(!count)return
     this.pendingSeconds-=count*period
-    this.add(await this.worker.request<Frame[]>({count,stride}))
+    this.buffer.add(await this.worker.request<Frame[]>({count,stride}))
   }
   private pause(){clearInterval(this.timer);this.timer=undefined;this.state='paused'}
   async action(action:unknown,speed:unknown){
@@ -91,9 +86,9 @@ class LiveSession {
         this.timer.unref()
       }else if(action==='pause'){this.pause()}
       else if(action==='step'){
-        this.pause();this.add(await this.worker.request<Frame[]>({count:1,stride:1}))
+        this.pause();this.buffer.add(await this.worker.request<Frame[]>({count:1,stride:1}))
       }else if(action==='reset'){
-        this.pause();this.capture.frames=await this.worker.request<Frame[]>({reset:true});this.offset=0
+        this.pause();this.buffer.reset(await this.worker.request<Frame[]>({reset:true}))
       }else if(action==='speed'){
         if(typeof speed!=='number'||!Number.isFinite(speed)||speed<.1||speed>4)throw new Fault('Choose a speed from 0.1× to 4×.')
         this.speed=speed
@@ -101,44 +96,57 @@ class LiveSession {
     })
   }
   snapshot(after:unknown){
-    let n=after===undefined?-1:Number(after)
-    if(!Number.isSafeInteger(n)||n< -1)throw new Fault('Invalid frame cursor.')
-    if(n>this.cursor())n=-1
-    const offset=Math.max(this.offset,n+1)
-    return {state:this.state,speed:this.speed,cursor:this.cursor(),offset,
-      frames:this.capture.frames.slice(offset-this.offset),...(this.error?{error:this.error}:{})}
+    return {state:this.state,speed:this.speed,...this.buffer.snapshot(after),...(this.error?{error:this.error}:{})}
   }
   stop(){this.pause();this.state='closed';this.worker.stop()}
 }
 
-export function liveSimulationRoutes(root:string,host:()=>string,token:string){
+export function liveSimulationRoutes(root:string,host:()=>string,token:string,timing:{staleMs?:number}={}){
   const router=Router()
   let active:LiveSession|undefined,starting:NativeModel|undefined,opening=false,closed=false,expiry:NodeJS.Timeout|undefined
   const previews=new Set<NativeModel>()
-  let external:{id:string;folder:string;run?:string;capture:Capture;offset:number;paused:boolean;reset:boolean;stop:boolean;last:number}|undefined
-  const externalState=()=>{if(external&&Date.now()-external.last>(external.run?30000:5000))external.stop=true;return external}
-  const externalSnapshot=(s:NonNullable<typeof external>,after:unknown)=>{const cursor=s.offset+s.capture.frames.length-1;const n=Number(after??-1);const offset=Math.max(s.offset,Number.isSafeInteger(n)?n+1:0);return {state:s.stop?'closed':s.paused?'paused':'playing',speed:1,cursor,offset,frames:s.capture.frames.slice(offset-s.offset)}}
+  let external:{id:string;folder:string;run?:string;capture:Capture;buffer:FrameBuffer;paused:boolean;stop:boolean;last:number;pid?:number}|undefined
+  const staleMs=timing.staleMs??5000
+  const externalState=()=>{
+    if(external?.pid&&!external.stop){
+      // Only test process existence; never send a signal that changes its state.
+      try{process.kill(external.pid,0)}catch(e){if((e as NodeJS.ErrnoException).code==='ESRCH')external.stop=true}
+    }
+    return external
+  }
+  const externalSnapshot=(s:NonNullable<typeof external>,after:unknown)=>({
+    state:s.stop?'closed':Date.now()-s.last>staleMs?'stale':s.paused?'paused':'playing',
+    speed:1,...s.buffer.snapshot(after)})
   router.post('/sim/external',async(req,res)=>{
     const folder=req.body?.folder;await inside(root,folder,'directory')
     const capture=req.body?.capture as Capture
     if(!capture||!Array.isArray(capture.frames)||!Array.isArray(capture.nodes)||!Array.isArray(capture.geoms))throw new Fault('Invalid Python simulation state.')
+    const buffer=new FrameBuffer(capture)
     const run=req.body?.run
     if(run!==undefined&&(typeof run!=='string'||!/^[0-9a-f-]{36}$/i.test(run)))throw new Fault('Invalid embedded run ID.')
+    const pid=req.body?.pid
+    if(pid!==undefined&&(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647))throw new Fault('Invalid viewer process ID.')
     capture.control=run?'passive':undefined
     const filename=(value:unknown)=>typeof value==='string'?value.split(/[\\/]/).at(-1)?.slice(0,255):undefined
     capture.source={script:filename(req.body?.script),model:filename(req.body?.model)}
-    finish();external={id:randomUUID(),folder,run,capture,offset:0,paused:false,reset:false,stop:false,last:Date.now()}
-    res.json({id:external.id})
+    finish();external={id:randomUUID(),folder,run,capture,buffer,paused:false,stop:false,last:Date.now(),pid}
+    res.json({id:external.id,epoch:buffer.epoch})
   })
-  router.post('/sim/external/frame',(req,res)=>{
-    const s=externalState();if(!s||s.id!==req.body?.id)throw new Fault('Python simulation session closed.',410)
-    s.last=Date.now();if(s.reset){s.capture.frames=[];s.offset=0}
-    if(!s.paused&&!s.stop){
-      s.capture.frames.push(req.body.frame as Frame)
-      const extra=s.capture.frames.length-HISTORY;if(extra>0){s.capture.frames.splice(0,extra);s.offset+=extra}
+  function contact(body:unknown,frame:boolean){
+    const payload=body as {id?:string;epoch?:number;frame?:Frame}|undefined
+    const s=externalState()
+    if(!s||s.id!==payload?.id)throw new Fault('Python simulation session closed.',410)
+    if(!Number.isSafeInteger(payload.epoch)||payload.epoch!<0||payload.epoch!>s.buffer.epoch)throw new Fault('Invalid viewer epoch.')
+    if(frame){
+      // Validate even a paused or superseded frame; malformed input never mutates state.
+      s.buffer.check(payload.frame)
+      if(!s.stop&&!s.paused&&payload.epoch===s.buffer.epoch)s.buffer.add([payload.frame!])
     }
-    res.json({paused:s.paused,reset:s.reset,stop:s.stop});s.reset=false
-  })
+    s.last=Date.now()
+    return {paused:s.paused,epoch:s.buffer.epoch,reset:payload.epoch!==s.buffer.epoch,stop:s.stop}
+  }
+  router.post('/sim/external/frame',(req,res)=>res.json(contact(req.body,true)))
+  router.post('/sim/external/heartbeat',(req,res)=>res.json(contact(req.body,false)))
   router.post('/sim/external/close',(req,res)=>{const s=external;if(s && s.id===req.body?.id)s.stop=true;res.json({closed:true})})
   router.get('/sim/active',(req,res)=>{
     const s=externalState(),run=req.query.run
@@ -192,7 +200,7 @@ export function liveSimulationRoutes(root:string,host:()=>string,token:string){
       }catch(err){starting?.stop();throw err}finally{opening=false;starting=undefined}
     }
     touch()
-    res.json({id:active.id,state:active.state,speed:active.speed,capture:active.capture,offset:active.offset,cursor:active.cursor()})
+    res.json({id:active.id,state:active.state,speed:active.speed,capture:active.capture,epoch:active.buffer.epoch,offset:active.buffer.offset,cursor:active.buffer.cursor()})
   })
   router.get('/sim/:id',(req,res)=>{const s=externalState();res.json(s?.id===req.params.id?externalSnapshot(s,req.query.after):find(req.params.id).snapshot(req.query.after))})
   router.post('/sim/:id/action',async(req,res)=>{
@@ -200,14 +208,14 @@ export function liveSimulationRoutes(root:string,host:()=>string,token:string){
     if(live?.id===req.params.id){const action=req.body?.action
       if(action==='play')live.paused=false
       else if(action==='pause')live.paused=true
-      else if(action==='reset'&&!live.run){live.reset=true;live.paused=false}
+      else if(action==='reset'&&!live.run){live.buffer.reset();live.paused=false}
       else if(action==='reset'||action==='step'&&live.run)throw new Fault('This viewer records physics owned by the script.',409)
       else if(action==='close'||action==='stop')live.stop=true
       else if(action!=='speed'&&action!=='step')throw new Fault('Unknown simulation action.')
       res.json(externalSnapshot(live,req.body?.after));return}
     const session=find(req.params.id)
     if(req.body?.action==='close'){
-      finish();res.json({state:'closed',frames:[],offset:session.cursor()+1,cursor:session.cursor(),speed:session.speed});return
+      finish();res.json({state:'closed',frames:[],epoch:session.buffer.epoch,offset:session.buffer.cursor()+1,cursor:session.buffer.cursor(),speed:session.speed});return
     }
     await session.action(req.body?.action,req.body?.speed)
     res.json(session.snapshot(req.body?.action==='reset'?-1:req.body?.after))
