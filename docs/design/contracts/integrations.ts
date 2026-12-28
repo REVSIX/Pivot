@@ -112,7 +112,7 @@ export interface TelemetryProvider {
   }): Promise<() => Promise<void>>
 }
 
-/** One consequential action, shown to the person and approved at most once. */
+/** One consequential run, shown to the person and approved once before it starts. Covers every motion it lists. */
 export interface Proposal {
   id: string
   operation: string
