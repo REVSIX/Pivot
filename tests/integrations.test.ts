@@ -1,7 +1,6 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { fork, type ChildProcess } from 'node:child_process'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,6 +10,7 @@ import { createWorkbench } from '../server/app.ts'
 import { createIntegrations, type Integration } from '../server/integrations/index.ts'
 import { failureKind, jointNames } from '../server/integrations/viam-parse.ts'
 import type { ViamOptions } from '../server/integrations/viam.ts'
+import { openWorkbench } from './session.ts'
 
 const fixture = fileURLToPath(new URL('./fixtures/viam-worker.mjs', import.meta.url))
 const address = 'arm-main.abc123.viam.cloud'
@@ -25,15 +25,13 @@ async function start(t: TestContext, viam: Partial<ViamOptions> = {}) {
       workers.push(worker)
       return worker
     },
-    timing: { periodMs: 10, readMs: 150, retryMs: 20, maxRetryMs: 50, stopMs: 500 }, ...viam,
+    timing: { periodMs: 10, readMs: 150, retryMs: 20, maxRetryMs: 50, stopMs: 500 }, env: {}, ...viam,
   } })
-  workbench.server.listen(0, '127.0.0.1')
-  await once(workbench.server, 'listening')
+  const { origin, token } = await openWorkbench(workbench)
   let closed = false
   const close = async () => { if (!closed) { closed = true; await workbench.close() } }
   t.after(async () => { await close(); await rm(root, { recursive: true, force: true }) })
-  const url = 'http://127.0.0.1:' + (workbench.server.address() as { port: number }).port + '/api/'
-  const { token } = await (await fetch(url + 'session')).json()
+  const url = origin + '/api/'
   const headers = { 'X-Pivot-Token': token, 'Content-Type': 'application/json' }
   const text = async (route: string) => (await fetch(url + route, { headers })).text()
   const run = async (operation: string, input?: unknown) => {
@@ -50,7 +48,7 @@ async function start(t: TestContext, viam: Partial<ViamOptions> = {}) {
     throw new Error('Timed out: ' + JSON.stringify(await status()))
   }
   const connect = (key: string) => run('connect', { address, keyId: 'id', key, world: 'simulated', folder: '.' })
-  return { run, text, status, until, connect, workers, close, url, headers }
+  return { run, text, status, until, connect, workers, close, url, headers, access: workbench.access }
 }
 
 test('a robot connection plots joints, keeps the key private, and ends with the service', async t => {
@@ -129,6 +127,25 @@ test('the robot list reuses the key in memory, and a slow answer times out', asy
   assert.equal(slow.status, 504)
 })
 
+test('the key can come from environment variables', async t => {
+  const pivot = await start(t, { env: { VIAM_API_KEY_ID: ' env-id ', VIAM_API_KEY: 'env-secret-marker' } })
+  assert.equal((await pivot.status()).keySource, 'environment')
+  assert.equal((await pivot.run('machines')).status, 200)
+  assert.equal((await pivot.run('connect', { address, world: 'simulated', folder: '.' })).status, 200)
+  await pivot.until(value => value.connection?.phase === 'live')
+  assert.doesNotMatch(await pivot.text('integrations/viam'), /env-secret-marker|env-id/)
+  await pivot.run('disconnect')
+  await pivot.run('machines', { keyId: 'id', key: 'good' })
+  assert.equal((await pivot.status()).keySource, 'pasted')
+  await pivot.run('forget')
+  assert.equal((await pivot.status()).signedIn, false)
+  const half = await start(t, { env: { VIAM_API_KEY: 'half-marker' } })
+  const state = await half.status()
+  assert.equal(state.signedIn, false)
+  assert.match(state.keyProblem, /VIAM_API_KEY_ID isn’t/)
+  assert.doesNotMatch(JSON.stringify(state), /half-marker/)
+})
+
 test('requests are refused before the key goes anywhere', async t => {
   const pivot = await start(t)
   const input = { address, keyId: 'id', key: 'good', world: 'real', folder: '.' }
@@ -140,6 +157,11 @@ test('requests are refused before the key goes anywhere', async t => {
   assert.equal((await pivot.run('moveToJointPositions')).status, 404)
   assert.equal((await pivot.run('constructor')).status, 404)
   assert.equal((await fetch(pivot.url + 'integrations/viam')).status, 403)
+  // A program that Pivot starts can report telemetry, but it can't see or use a robot.
+  const program = { 'X-Pivot-Token': pivot.access.producer('.').token, 'Content-Type': 'application/json' }
+  assert.equal((await fetch(pivot.url + 'integrations', { headers: program })).status, 403)
+  assert.equal((await fetch(pivot.url + 'integrations/viam', { headers: program })).status, 403)
+  assert.equal((await fetch(pivot.url + 'integrations/viam/run', { method: 'POST', headers: program, body: '{"operation":"disconnect"}' })).status, 403)
   assert.equal(pivot.workers.length, 0)
 })
 

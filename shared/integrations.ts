@@ -50,6 +50,10 @@ export interface RobotConnection {
 
 export interface ViamStatus extends IntegrationSummary {
   signedIn: boolean
+  /** Where the key in use came from, never the key. */
+  keySource: 'pasted' | 'environment' | null
+  /** Why the key in the environment variables can't be used, or an empty string. */
+  keyProblem: string
   connection: RobotConnection | null
   logs: RobotLog[]
   logCursor: number

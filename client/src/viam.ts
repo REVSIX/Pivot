@@ -29,6 +29,8 @@ export class ViamView {
   private timer = 0
   private connection: RobotConnection | null = null
   private signedIn = false
+  private keySource: ViamStatus['keySource'] = null
+  private keyProblem = ''
   private readonly actions: Actions
 
   constructor(actions: Actions) {
@@ -61,6 +63,8 @@ export class ViamView {
       const status = await api<ViamStatus>(query('integrations/viam', { after: String(this.cursor) }))
       if (generation !== this.generation) return
       this.signedIn = status.signedIn
+      this.keySource = status.keySource
+      this.keyProblem = status.keyProblem
       this.connection = status.connection?.folder === this.folder ? status.connection : null
       if (this.connection) {
         status.logs.forEach(this.actions.log)
@@ -147,22 +151,26 @@ export class ViamView {
     }
     const id = field('API key ID', 'text'), key = field('API key', 'password')
     const address = field('Machine address (only for a key that covers one machine)', 'text', 'my-robot-main.abc123.viam.cloud')
+    address.input.value = readPref('viam.address', '')
+    if (this.signedIn) id.input.placeholder = key.input.placeholder = 'Leave empty to keep the current key'
     const fields = node('div', '', 'platformio-fields')
     fields.append(id.wrapper, key.wrapper)
-    const status = node('p', problem, 'platformio-status')
+    const status = node('p', problem || this.keyProblem, 'platformio-status')
     status.setAttribute('role', 'status')
     const submit = node('button', 'Continue', 'plain-action platformio-primary')
     const controls = node('div', '', 'platformio-actions')
     controls.append(submit)
     if (this.signedIn) controls.append(button('Back', () => this.robots(), 'plain-action'))
     form.append(node('p', 'In Viam, open your machine’s Connect tab to find a key and the machine address. Pivot keeps the key in memory until it closes, and never writes it to a file or a log.', 'hint'),
+      node('p', 'To skip this step, set VIAM_API_KEY_ID and VIAM_API_KEY as environment variables for your account, then restart Pivot.', 'hint'),
       fields, address.wrapper, status, controls)
     panel.append(form)
     form.onsubmit = async event => {
       event.preventDefault()
-      const credentials = { keyId: id.input.value.trim(), key: key.input.value.trim() }
+      const typed = { keyId: id.input.value.trim(), key: key.input.value.trim() }
+      const keep = this.signedIn && !typed.keyId && !typed.key, credentials = keep ? {} : typed
       const host = address.input.value.trim()
-      if (!credentials.keyId || !credentials.key) { status.textContent = 'Enter both the key ID and the key.'; return }
+      if (!keep && (!typed.keyId || !typed.key)) { status.textContent = 'Enter both the key ID and the key.'; return }
       if (host) { this.confirm({ address: host }, host.split('.')[0], host, credentials); return }
       submit.disabled = true
       status.textContent = 'Looking for robots…'
@@ -188,7 +196,7 @@ export class ViamView {
       const found = await operation<{ machines: RobotMachine[]; truncated: boolean }>('machines')
       if (!panel.isConnected) return
       if (found.machines.length) this.choose(found)
-      else this.signIn('This key can’t list robots. Enter it again with the machine address.')
+      else this.signIn('This key can’t list robots. Enter the machine address too.')
     } catch (error) {
       if (panel.isConnected) this.signIn(error instanceof Error ? error.message : String(error))
     }
@@ -219,6 +227,7 @@ export class ViamView {
     search.oninput = draw
     draw()
     if (truncated) panel.append(node('p', 'Only the first ' + machines.length + ' robots are listed. Use a location key for a shorter list.', 'hint'))
+    if (this.keySource === 'environment') panel.append(node('p', 'Using the key from your environment variables.', 'hint'))
     const controls = node('div', '', 'platformio-actions')
     controls.append(button('Refresh', () => this.robots(), 'plain-action'),
       button('Use another key', async () => { await operation('forget'); this.signedIn = false; await this.poll(); this.signIn() }, 'plain-action'))
@@ -257,6 +266,7 @@ export class ViamView {
       }
       pref('viam.world.' + id, world)
       pref('viam.last', id)
+      if ('address' in target) pref('viam.address', target.address)
       this.cursor = 0
       if (dialog.open && panel.isConnected) close()
       this.actions.view()

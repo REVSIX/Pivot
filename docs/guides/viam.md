@@ -15,7 +15,20 @@ New in Pivot 0.6.0. **Pivot only reads.** It has no command that moves the robot
 4. Choose the robot. If your key covers only one machine and Pivot can't list it, also enter the machine address, which ends in `.viam.cloud`.
 5. Say whether the robot is real or simulated, then click **Connect read-only**.
 
-Pivot remembers your real or simulated answer for each robot. It **doesn't save the key**, so you paste it again after restarting Pivot.
+Pivot remembers your real or simulated answer for each robot. It **doesn't save the key**, so you paste it again after restarting Pivot, unless you set it as described next.
+
+### Skip pasting the key
+
+Pivot uses the same environment variables as Viam's own examples. On Windows:
+
+1. Open the Start menu, type `environment variables`, and choose **Edit environment variables for your account**.
+2. Under **User variables**, click **New** and add `VIAM_API_KEY_ID` with your key ID.
+3. Add `VIAM_API_KEY` with your key, then click **OK**.
+4. Close every Pivot window and open Pivot again. **Viam** in the toolbar now goes straight to your robots.
+
+Windows stores these variables as plain text in your account. Every program you start can read them, including Pivot's terminals and the scripts you run there. Use a key that covers only the robots you need, and delete it in the Viam app if it leaks. Don't put the key in a project file: Pivot doesn't read one, and it could end up in Git.
+
+**Use another key** switches to a pasted key until Pivot restarts.
 
 A key can usually do more than Pivot does with it. Treat it like a password. For viewing, the least powerful key that works is best, though [some roles can't read logs](https://docs.viam.com/organization/rbac/).
 
@@ -38,7 +51,7 @@ After two seconds without a reading, the plots turn grey and the strip shows the
 
 | You see | Do this |
 | --- | --- |
-| Viam refused this key | Check that the key still exists and covers this robot, then paste it again |
+| Viam refused this key | Check that the key still exists and covers this robot, then paste it again or correct the environment variables and restart Pivot |
 | The robot is offline or its address is wrong | Check the machine in the Viam app |
 | Connected · no arm or gripper found | Check the robot's configuration. Other component types aren't shown yet. |
 | Robot logs aren't available with this key | Use a key whose role can read logs |

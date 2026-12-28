@@ -12,7 +12,7 @@ Pivot runs development tools with the user's permissions. It assumes that the op
 | Private files in the API | Most dotfiles are hidden from listings and file routes. | `allowedName()` |
 | Code execution while browsing | Listing, status, diff, task discovery, and model preview don't run project code. Git filters, external diffs, and file monitors are off for automatic reads. | `server/git.ts`, `server/tasks.ts` |
 | Untrusted model files | The model-only runner accepts a small MJCF subset without file references, with limits on size and time. | `simulator/run.py`, `server/live-simulation.ts` |
-| Viam API key | Kept in memory until Pivot closes. No route returns it, and it goes to the worker over private IPC, not in arguments or the environment. It is sent only to Viam and to a `.viam.cloud` address. SDK messages are discarded, and the key is removed from robot logs. | `server/integrations/` |
+| Viam API key | Pasted, or read once from `VIAM_API_KEY_ID` and `VIAM_API_KEY`. Kept in memory until Pivot closes. Programs that Pivot starts inherit those variables, as they do from any other launcher. No route returns it, and it goes to the worker over private IPC, never in arguments. It is sent only to Viam and to a `.viam.cloud` address. SDK messages are discarded, and the key is removed from robot logs. | `server/integrations/` |
 | Robot motion from viewing | The Viam worker declares only reading calls and holds no Viam session, so it can't take over the session that protects a running script. | `server/integrations/viam-worker.ts` |
 | Leftover processes | A Windows job object ends all children with the host. | `desktop/Pivot.cs` |
 

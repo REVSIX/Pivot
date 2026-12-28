@@ -35,6 +35,7 @@ Set these before you start Pivot. Changing one in a Pivot terminal doesn't affec
 | --- | --- | --- |
 | `PIVOT_PYTHON` | Full path of the Python to use | Pivot's own environment, then `python` on `PATH` |
 | `PIVOT_NVIM` | Full path of Neovim | The bundled copy, then `nvim` on `PATH` |
+| `VIAM_API_KEY_ID`, `VIAM_API_KEY` | [Viam key](../guides/viam.md#skip-pasting-the-key). Set both | You paste the key |
 | `PIVOT_PLATFORMIO` | Full path of `pio` | PlatformIO's own folder, then `PATH` |
 | `PIVOT_SIM_HZ` | How often the 3D view reads a Python simulation, from 1 to 60 per second | 20 |
 | `PIVOT_TELEMETRY_OFF` | Set to `1` to turn off the telemetry SDK. The 3D view still works. | Off |

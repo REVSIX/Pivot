@@ -4,7 +4,7 @@ import type { FailureKind, FromWorker, Reading, ToWorker } from './viam-messages
 
 const workerPath = fileURLToPath(new URL('./viam-worker.ts', import.meta.url))
 
-/** Credentials go over the private IPC channel, never in arguments or the environment. */
+/** Credentials go over the private IPC channel, never in arguments. */
 export function spawnWorker(): ChildProcess {
   return fork(workerPath, [], { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
 }

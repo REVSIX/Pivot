@@ -18,6 +18,8 @@ export interface ViamOptions {
   /** Disconnect when no window has asked for the status for this long. */
   idleMs?: number
   listMs?: number
+  /** Tests replace this, so a developer's own key is never used. */
+  env?: NodeJS.ProcessEnv
 }
 
 type Live = RobotConnection & { lastReading: number; recent: number[]; names: Map<string, string>; gap: boolean }
@@ -28,13 +30,27 @@ function text(value: unknown, label: string, max: number) {
   return value.trim()
 }
 
+/** Viam's own variable names. Pivot reads them once, when it starts. */
+function environmentKey(env: NodeJS.ProcessEnv): { credentials?: ViamCredentials; problem: string } {
+  const keyId = env.VIAM_API_KEY_ID?.trim(), key = env.VIAM_API_KEY?.trim()
+  if (!keyId && !key) return { problem: '' }
+  if (!keyId || !key) return { problem: (keyId ? 'VIAM_API_KEY_ID is set but VIAM_API_KEY isn’t.' : 'VIAM_API_KEY is set but VIAM_API_KEY_ID isn’t.')
+    + ' Set both, then restart Pivot.' }
+  try {
+    return { credentials: { keyId: text(keyId, 'the API key ID', 128), key: text(key, 'the API key', 256) }, problem: '' }
+  } catch {
+    return { problem: 'VIAM_API_KEY_ID or VIAM_API_KEY isn’t a valid key. Correct them, then restart Pivot.' }
+  }
+}
+
 export function createViam(options: ViamOptions): Integration {
   const endpoints = options.endpoints ?? { app: 'https://app.viam.com', signaling: 'https://app.viam.com:443' }
   const address = options.address ?? /^[a-z0-9-]+(\.[a-z0-9-]+)+\.viam\.cloud$/
   const spawn = options.spawn ?? spawnWorker
   const times = { ...timing, ...options.timing }
   // Memory only. Saving a key needs per-client access to the service first.
-  let credentials: ViamCredentials | undefined
+  const environment = environmentKey(options.env ?? process.env)
+  let credentials = environment.credentials
   let live: Live | undefined
   let robot: ReturnType<typeof connectRobot> | undefined
   let listing: ChildProcess | undefined
@@ -172,6 +188,8 @@ export function createViam(options: ViamOptions): Integration {
           hz: recent.filter(time => now - time < 2000).length / 2 }
       }
       return { ...summary(), signedIn: !!credentials, connection,
+        keySource: !credentials ? null : credentials === environment.credentials ? 'environment' : 'pasted',
+        keyProblem: credentials ? '' : environment.problem,
         logs: logs.filter(entry => entry.seq > after || after > logCursor), logCursor }
     },
     operations: {
