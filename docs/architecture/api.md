@@ -21,8 +21,8 @@ Paths use `/` and are relative. `folder` is relative to the workspace root, and 
 | `POST /api/clone` | Clone into a new folder | Changes files, uses the network |
 | `GET /api/tasks?folder` | Available tasks | Read |
 | `GET /api/platformio?folder` | Environments and devices | Runs PlatformIO queries |
-| `GET /api/telemetry?folder&after` | Samples after a cursor, latest value per signal | Read |
-| `POST /api/telemetry` | Add 1 to 128 samples | Changes memory |
+| `GET /api/telemetry?folder&after` | Samples after a cursor, latest value per signal, bounded `rejected` names, `rejectedOverflow`, and `signalLimit` | Read |
+| `POST /api/telemetry` | Add 1 to 128 samples; returns `{ cursor, count, rejected }` with accepted sample count and distinct rejected names | Changes memory |
 | `POST /api/telemetry/clear` | Drop a project's samples | Changes memory |
 | `GET /api/telemetry/export/csv`, `/csv-advantagescope`, or `/mcap` | Download retained samples | Read |
 | `POST /api/sim/preview` | Compile a model and return its first pose | Starts a short worker |

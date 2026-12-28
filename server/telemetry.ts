@@ -35,19 +35,31 @@ function telemetryCsv(samples:Point[],units:boolean){
 
 const CAPACITY=8192
 const MAX_CHANNELS=128
+// Keep diagnostic history bounded independently of accepted channels.
+const MAX_REJECTED_NAMES=128
 class Series {
   private ring=new Array<Point>(CAPACITY)
   private channels=new Map<string,Point>()
   private serial=new Map<string,Point>()
   private serialStart?:number
+  private rejectedNames=new Set<string>()
+  private rejectedOverflow=false
   cursor=0
   add(batch:Omit<Point,'seq'>[]){
-    const names=new Set([...this.channels.keys(),...batch.map(p=>p.name)])
-    if(names.size>MAX_CHANNELS)throw new Fault('Telemetry channel limit reached.',429)
+    let count=0
+    const rejected=new Set<string>()
     for(const p of batch){
+      if(!this.channels.has(p.name)&&this.channels.size>=MAX_CHANNELS){
+        rejected.add(p.name)
+        if(this.rejectedNames.size<MAX_REJECTED_NAMES)this.rejectedNames.add(p.name)
+        else if(!this.rejectedNames.has(p.name))this.rejectedOverflow=true
+        continue
+      }
       const point={...p,seq:++this.cursor}
       this.ring[(point.seq-1)%CAPACITY]=point;this.channels.set(point.name,point)
+      count++
     }
+    return {cursor:this.cursor,count,rejected:[...rejected]}
   }
   addSerial(readings:SerialReading[]){
     const now=performance.now()
@@ -64,7 +76,7 @@ class Series {
     const first=Math.max(1,this.cursor-CAPACITY+1)
     const samples:Point[]=[]
     for(let seq=Math.max(first,after+1);seq<=this.cursor;seq++)samples.push(this.ring[(seq-1)%CAPACITY])
-    return {samples,channels:[...this.channels.values(),...this.serial.values()],cursor:this.cursor,dropped:Math.max(0,first-1-after)}
+    return {samples,channels:[...this.channels.values(),...this.serial.values()],cursor:this.cursor,dropped:Math.max(0,first-1-after),rejected:[...this.rejectedNames],rejectedOverflow:this.rejectedOverflow,signalLimit:MAX_CHANNELS}
   }
 }
 function scope(value:unknown){
@@ -92,15 +104,15 @@ export function createTelemetry(){
     const key=scope(req.query.folder??'.'),after=Number(req.query.after??0)
     if(!Number.isSafeInteger(after)||after<0)throw new Fault('Invalid telemetry cursor.')
     const series=scopes.get(key)
-    const state=series?series.snapshot(after>series.cursor?0:after):{samples:[],channels:[],cursor:0,dropped:0}
+    const state=series?series.snapshot(after>series.cursor?0:after):{samples:[],channels:[],cursor:0,dropped:0,rejected:[],rejectedOverflow:false,signalLimit:MAX_CHANNELS}
     res.json({...state,serialMonitor:monitoredFolder===key})
   })
   router.post('/telemetry',(req,res)=>{
     const key=scope(req.body?.folder), batch=points(req.body?.samples)
     const series=scopes.get(key)??new Series()
-    series.add(batch)
+    const result=series.add(batch)
     remember(key,series)
-    res.json({cursor:series.cursor,count:batch.length})
+    res.json(result)
   })
   router.post('/telemetry/clear',(req,res)=>{
     scopes.delete(scope(req.body?.folder))

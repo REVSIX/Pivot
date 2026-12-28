@@ -211,3 +211,34 @@ class TelemetrySDKTest(unittest.TestCase):
         self.assertIn("?", output.getvalue())
         self.assertIn("no finite samples", output.getvalue())
         self.assertEqual(telem.format_value(None), "invalid")
+
+    def test_sender_counts_accepted_samples_and_warns_once_per_rejected_name(self):
+        import queue
+        accepted = {"name": "known"}
+        rejected = {"name": "extra"}
+        another = {"name": "another"}
+        pending = mock.Mock()
+        pending.get.side_effect = [accepted, rejected, rejected, queue.Empty,
+                                   accepted, rejected, another, queue.Empty, StopIteration]
+        replies = [{"count": 1, "rejected": ["extra"]},
+                   {"count": 1, "rejected": ["extra", "another"]}]
+        with mock.patch.object(self.ide, "_pending", pending), \
+             mock.patch.object(self.ide, "_sent", 0), \
+             mock.patch.object(self.ide, "_rejected_warned", set(), create=True), \
+             mock.patch.object(self.ide, "_rejected_overflow", False, create=True), \
+             mock.patch.object(self.ide, "request", side_effect=replies):
+            with self.assertRaises(StopIteration):
+                self.ide._sender()
+            self.assertEqual(self.ide._sent, 2)
+            self.assertEqual(self.ide._dropped, 4)
+        self.assertEqual(pending.task_done.call_count, 6)
+        self.assertEqual(self.stderr.getvalue().count("extra"), 1)
+        self.assertEqual(self.stderr.getvalue().count("another"), 1)
+        self.assertIn("128", self.stderr.getvalue())
+
+    def test_rejection_warning_history_is_bounded(self):
+        self.ide._warn_rejected([f"extra/{i}" for i in range(256)])
+        self.ide._warn_rejected(["extra/0", "new"])
+        self.assertEqual(len(self.ide._rejected_warned), 128)
+        self.assertEqual(self.stderr.getvalue().count("further rejected names suppressed"), 1)
+        self.assertEqual(self.stderr.getvalue().count("'extra/0'"), 1)

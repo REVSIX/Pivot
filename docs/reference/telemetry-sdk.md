@@ -37,7 +37,7 @@ Returns a dictionary:
 | `invalid` | Invalid values or metadata, whether or not a gap was queued |
 | `pending` | Samples still waiting |
 
-If you log more than 128 different names in one project, Pivot rejects the batches that add new ones and they count as dropped.
+Pivot accepts up to 128 distinct SDK signal names per project, until telemetry is cleared. At the limit, known signals continue to be stored; only samples with new names count as dropped. `sent` counts accepted samples. The SDK warns once per rejected name (up to 128 distinct names per process, then one suppression warning); Debug reports new rejected names for the project until Clear, with the same bounded diagnostic history.
 
 ## `telem` command
 
