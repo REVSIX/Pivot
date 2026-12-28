@@ -3,7 +3,8 @@ let mode = '', reads = 0
 const send = message => process.send(message)
 process.on('disconnect', () => process.exit(0))
 process.on('message', message => {
-  if (message.type === 'shutdown') process.exit(0)
+  // Windows can take a while to end a process.
+  if (message.type === 'shutdown') { setTimeout(() => process.exit(0), mode === 'slow-exit' ? 300 : 0); return }
   if (message.type === 'list') {
     mode = message.credentials.key
     if (mode === 'refused') send({ type: 'failed', kind: 'key' })

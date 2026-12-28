@@ -118,9 +118,9 @@ test('an offline robot is retried until the user disconnects', async t => {
 test('the robot list reuses the key in memory, and a slow answer times out', async t => {
   const pivot = await start(t, { listMs: 1500 })
   assert.equal((await pivot.run('machines')).status, 400)
-  const listed = await pivot.run('machines', { keyId: 'id', key: 'good' })
+  const listed = await pivot.run('machines', { keyId: 'id', key: 'slow-exit' })
   assert.equal(listed.body.machines[0].name, 'bench')
-  await wait(100)
+  // The next worker waits for the last one, even when it is slow to exit.
   assert.equal((await pivot.run('machines')).status, 200)
   assert.equal((await pivot.run('connect', { machineId: 'm1', name: 'bench', world: 'real', folder: '.' })).status, 200)
   await pivot.run('forget')

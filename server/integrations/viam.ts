@@ -38,6 +38,8 @@ export function createViam(options: ViamOptions): Integration {
   let live: Live | undefined
   let robot: ReturnType<typeof connectRobot> | undefined
   let listing: ChildProcess | undefined
+  // Settles when the last listing worker has exited. The next worker waits for it.
+  let ending = Promise.resolve(), closed = false
   let logs: RobotLog[] = [], logCursor = 0
   let lastSeen = performance.now(), changes = Promise.resolve()
 
@@ -122,13 +124,15 @@ export function createViam(options: ViamOptions): Integration {
       state: live ? live.phase === 'refused' ? 'failed' : 'active' : credentials ? 'ready' : 'needs-sign-in' }
   }
 
-  function list(key: ViamCredentials) {
+  async function list(key: ViamCredentials) {
+    await ending
+    if (closed) throw new Fault('Pivot is closing.', 503)
     if (listing) throw new Fault('Pivot is already looking for robots.', 409)
     const child = spawn()
     listing = child
     return new Promise<{ machines: RobotMachine[]; truncated: boolean }>((resolve, reject) => {
       const stop = setTimeout(() => {
-        child.kill('SIGKILL')
+        ending = stopWorker(child, 0)
         reject(new Fault('Viam did not answer. Check your connection and try again.', 504))
       }, options.listMs ?? 30_000)
       child.on('message', raw => {
@@ -138,7 +142,7 @@ export function createViam(options: ViamOptions): Integration {
           ? new Fault('Viam refused this key. Check the key ID and the key.', 422)
           : new Fault('Could not reach Viam. Check your connection and try again.', 502))
         else return
-        void stopWorker(child, times.stopMs)
+        ending = stopWorker(child, times.stopMs)
       })
       const end = () => {
         clearTimeout(stop)
@@ -197,6 +201,8 @@ export function createViam(options: ViamOptions): Integration {
         }
         await serial(async () => {
           await disconnect()
+          await ending
+          if (closed) throw new Fault('Pivot is closing.', 503)
           lastSeen = performance.now()
           credentials = key
           begin(folder, name, world, target, key)
@@ -207,10 +213,12 @@ export function createViam(options: ViamOptions): Integration {
       forget: { effect: 'observe', run: () => serial(async () => { await disconnect(); credentials = undefined }) },
     },
     async close() {
+      closed = true
       clearInterval(timer)
       credentials = undefined
-      if (listing) void stopWorker(listing, times.stopMs)
+      if (listing) ending = stopWorker(listing, times.stopMs)
       await serial(disconnect)
+      await ending
     },
   }
 }
