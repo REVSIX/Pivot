@@ -27,8 +27,10 @@ function mcap(samples:Point[]){
 
 function telemetryCsv(samples:Point[],units:boolean){
   const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"'
-  const header=units?'Timestamp,Key,Value,Unit':'Timestamp,Key,Value'
-  return [header,...samples.map(p=>(units?[p.t,quote(p.name),p.value??'',quote(p.unit)]:[p.t,quote(p.name),p.value??'']).join(','))].join('\r\n')+'\r\n'
+  if(units)return ['Timestamp,Key,Value,Unit',...samples.map(p=>[p.t,quote(p.name),p.value??'',quote(p.unit)].join(','))].join('\r\n')+'\r\n'
+  // AdvantageScope 26 splits on LF and comma instead of interpreting CSV quoting.
+  const key=(name:string)=>name.replaceAll('%','%25').replaceAll(',','%2C')
+  return ['Timestamp,Key,Value',...samples.map(p=>[p.t,key(p.name),p.value??'null'].join(','))].join('\n')+'\n'
 }
 
 const CAPACITY=8192

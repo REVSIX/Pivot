@@ -44,22 +44,22 @@ test('invalid markers persist as null, do not corrupt adjacent samples, and expo
   assert.equal(await csv.text(),'Timestamp,Key,Value,Unit\r\n0,"error",1,"rad"\r\n1,"error",,"rad"\r\n2,"error",3,"rad"\r\n3,"error",,"rad"\r\n')
   const advantageScope=await fetch(url+'/export/csv-advantagescope')
   assert.equal(advantageScope.status,200)
-  assert.equal(await advantageScope.text(),'Timestamp,Key,Value\r\n0,"error",1\r\n1,"error",\r\n2,"error",3\r\n3,"error",\r\n')
+  assert.equal(await advantageScope.text(),'Timestamp,Key,Value\n0,error,1\n1,error,null\n2,error,3\n3,error,null\n')
 })
 
-test('telemetry CSV exports have exact headers and quote names that contain commas or quotes', async t => {
+test('telemetry CSV formats preserve names with quoting or reversible escapes', async t => {
   const app=express()
   app.use(express.json({limit:'64kb'}),telemetryRoutes())
   const server=app.listen(0,'127.0.0.1');await once(server,'listening')
   t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())))
   const base='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/telemetry'
-  const samples=[{name:'arm, "left"',unit:'N·m',t:.5,value:2},{name:'torque',unit:'',t:1,value:-1.5}]
+  const samples=[{name:'arm, "left"',unit:'N·m',t:.5,value:2},{name:'torque',unit:'',t:1,value:-1.5},{name:'arm%2C "left"',unit:'',t:2,value:0}]
   await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples,folder:'arm'})})
   const withUnits=await fetch(base+'/export/csv?folder=arm')
   assert.match(withUnits.headers.get('content-disposition')??'',/pivot-telemetry\.csv/)
-  assert.equal(await withUnits.text(),'Timestamp,Key,Value,Unit\r\n0.5,"arm, ""left""",2,"N·m"\r\n1,"torque",-1.5,""\r\n')
+  assert.equal(await withUnits.text(),'Timestamp,Key,Value,Unit\r\n0.5,"arm, ""left""",2,"N·m"\r\n1,"torque",-1.5,""\r\n2,"arm%2C ""left""",0,""\r\n')
   const advantageScope=await fetch(base+'/export/csv-advantagescope?folder=arm')
   assert.equal(advantageScope.headers.get('content-type'),'text/csv; charset=utf-8')
   assert.match(advantageScope.headers.get('content-disposition')??'',/pivot-telemetry-advantagescope\.csv/)
-  assert.equal(await advantageScope.text(),'Timestamp,Key,Value\r\n0.5,"arm, ""left""",2\r\n1,"torque",-1.5\r\n')
+  assert.equal(await advantageScope.text(),'Timestamp,Key,Value\n0.5,arm%2C "left",2\n1,torque,-1.5\n2,arm%252C "left",0\n')
 })

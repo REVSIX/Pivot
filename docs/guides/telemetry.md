@@ -58,11 +58,11 @@ Telemetry lives in memory. **It isn't saved to disk until you export it.**
 | --- | --- | --- |
 | Open data in a spreadsheet, pandas, or MATLAB | **CSV with units** | Download icon in the Telemetry panel |
 | Open data in [Foxglove](https://docs.foxglove.dev/docs/connecting-to-data/local-data) | **MCAP** | **MCAP** button. Needs the Python environment. |
-| Open logged signals in AdvantageScope | **CSV for AdvantageScope**, or `telem record` (CSV) | Download icon in the Telemetry panel, or [Pivot terminal](../reference/telemetry-sdk.md#telem-command) |
+| Open logged signals in AdvantageScope | **CSV for AdvantageScope** | Download icon in the Telemetry panel |
 | Open joint motion in AdvantageScope | **Simulation capture** (CSV) | Download icon in the Telemetry panel |
 
 > [!NOTE]
-> **CSV with units** adds a Unit column, which AdvantageScope reads as three extra signals named Key, Value, and Unit. Use **CSV for AdvantageScope** for AdvantageScope.
+> Use **CSV for AdvantageScope** for AdvantageScope 26. Its importer requires LF line endings and does not interpret quoted fields. Commas and literal percent signs in signal names are reversibly escaped; missing values are written as `null` and skipped on import. Use **CSV with units** when exact names and empty missing-value fields are needed.
 
 In Foxglove, all signals are in one topic. To plot one, filter by name: `/pivot/telemetry{key=="torque"}.value`.
 
