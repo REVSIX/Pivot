@@ -29,11 +29,11 @@ If the model's project has a `train.py` that contains `--pivot-live`, opening a 
 
 ### Embedded Python runs
 
-`telemetry/run_python.py` runs the script and replaces `mujoco.viewer.launch_passive` when the script imports it. `EmbeddedViewer.sync()` copies a frame and up to 48 signals under a lock, then a background thread sends them. The script's control loop doesn't wait for HTTP.
+`telemetry/run_python.py` runs the script and replaces `mujoco.viewer.launch_passive` when the script imports it. `PivotViewer.sync()` copies a frame and (for an embedded run) up to 48 signals under a lock, then a background thread sends them. The script's control loop doesn't wait for HTTP.
 
-Scripts started directly from a terminal can import `pivot_viewer.launch_passive`. That version sends frames on the calling thread.
+Scripts started directly from a terminal can import `pivot_viewer.launch_passive`, which uses the same sender. Heartbeats do not acquire the physics lock. The sender retries failed requests with bounded backoff and retains at most one pending frame.
 
-There is one external session per service. A new viewer replaces it. The server marks a session as stopped after 30 seconds without a frame, or 5 seconds for a viewer started from a terminal. A stopped viewer returns `False` from `is_running()`.
+There is one external session per service. A new viewer replaces it. Silence marks the view stale, not stopped. An explicit stop/close is returned to the sender when contact resumes; an ended process is no longer active. A service restart that invalidates the session token leaves the script running independently; stop it from the terminal. Both native and external sessions use a bounded frame buffer with a monotonic cursor and an epoch incremented on reset. External frames carry their epoch; superseded frames cannot enter the new recording.
 
 ## Telemetry
 
