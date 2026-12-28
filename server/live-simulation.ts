@@ -7,7 +7,8 @@ import { Router } from 'express'
 import { base, pythonPath } from '../scripts/runtime.mjs'
 import type { Capture, Frame } from '../client/src/model.ts'
 import { Fault, inside } from './workspace.ts'
-import { telemetryEnv } from './telemetry.ts'
+import { ownProject, telemetryEnv } from './telemetry.ts'
+import type { Access, Grant, Producer } from './access.ts'
 import { builtInModel } from '../shared/models.ts'
 import { FrameBuffer } from './frame-buffer.ts'
 
@@ -17,7 +18,9 @@ class NativeModel {
   pending?: {resolve:(data:unknown)=>void;reject:(err:Error)=>void}
   private diagnostic=''
   private dead=false
-  constructor(python:string,entry?:string,env?:NodeJS.ProcessEnv) {
+  private producer?:Producer
+  constructor(python:string,entry?:string,env?:NodeJS.ProcessEnv,producer?:Producer) {
+    this.producer=producer
     this.child=spawn(python,entry?['-u',entry,'--pivot-live']:['-I','-u',path.join(base,'simulator/run.py'),'--live'],{
       cwd:entry?path.dirname(entry):path.join(base,'simulator'),env:env?{...process.env,...env}:process.env,windowsHide:true,stdio:'pipe'})
     createInterface({input:this.child.stdout}).on('line',line=>{
@@ -28,7 +31,7 @@ class NativeModel {
     this.child.on('error',()=>this.fail('MuJoCo could not start. Check the Python installation.'))
     this.child.on('close',()=>this.fail(this.diagnostic.trim()||'MuJoCo worker exited.'))
   }
-  private fail(message:string){this.dead=true;this.pending?.reject(new Fault(message,422))}
+  private fail(message:string){this.dead=true;this.producer?.revoke();this.pending?.reject(new Fault(message,422))}
   request<T>(message:object,timeoutMs=15000):Promise<T>{
     if(this.dead || this.pending)return Promise.reject(new Fault('Simulation worker unavailable.',503))
     return new Promise<T>((resolve,reject)=>{
@@ -101,13 +104,16 @@ class LiveSession {
   stop(){this.pause();this.state='closed';this.worker.stop()}
 }
 
-export function liveSimulationRoutes(root:string,host:()=>string,token:string,timing:{staleMs?:number}={}){
+export function liveSimulationRoutes(root:string,host:()=>string,access:Access,timing:{staleMs?:number}={}){
   const router=Router()
   let active:LiveSession|undefined,starting:NativeModel|undefined,opening=false,closed=false,expiry:NodeJS.Timeout|undefined
   const previews=new Set<NativeModel>()
-  let external:{id:string;folder:string;run?:string;capture:Capture;buffer:FrameBuffer;paused:boolean;stop:boolean;last:number;pid?:number}|undefined
+  let external:{id:string;folder:string;run?:string;capture:Capture;buffer:FrameBuffer;paused:boolean;stop:boolean;last:number;pid?:number;owner:Grant}|undefined
   const staleMs=timing.staleMs??5000
+  const shown=new WeakSet<Grant>()
   const externalState=()=>{
+    // Pivot started the owner and saw it end, whatever the viewer reported.
+    if(external?.owner.revoked)external.stop=true
     if(external?.pid&&!external.stop){
       // Only test process existence; never send a signal that changes its state.
       try{process.kill(external.pid,0)}catch(e){if((e as NodeJS.ErrnoException).code==='ESRCH')external.stop=true}
@@ -118,24 +124,33 @@ export function liveSimulationRoutes(root:string,host:()=>string,token:string,ti
     state:s.stop?'closed':Date.now()-s.last>staleMs?'stale':s.paused?'paused':'playing',
     speed:1,...s.buffer.snapshot(after)})
   router.post('/sim/external',async(req,res)=>{
-    const folder=req.body?.folder;await inside(root,folder,'directory')
+    const owner=res.locals.grant as Grant
+    const folder=req.body?.folder;ownProject(owner,folder);await inside(root,folder,'directory')
     const capture=req.body?.capture as Capture
     if(!capture||!Array.isArray(capture.frames)||!Array.isArray(capture.nodes)||!Array.isArray(capture.geoms))throw new Fault('Invalid Python simulation state.')
     const buffer=new FrameBuffer(capture)
     const run=req.body?.run
     if(run!==undefined&&(typeof run!=='string'||!/^[0-9a-f-]{36}$/i.test(run)))throw new Fault('Invalid embedded run ID.')
+    if(run!==undefined&&run!==owner.run)throw new Fault('This access belongs to another run.',403)
     const pid=req.body?.pid
     if(pid!==undefined&&(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647))throw new Fault('Invalid viewer process ID.')
     capture.control=run?'passive':undefined
     const filename=(value:unknown)=>typeof value==='string'?value.split(/[\\/]/).at(-1)?.slice(0,255):undefined
     capture.source={script:filename(req.body?.script),model:filename(req.body?.model)}
-    finish();external={id:randomUUID(),folder,run,capture,buffer,paused:false,stop:false,last:Date.now(),pid}
+    if(owner.revoked)throw new Fault('This program no longer has access.',403)
+    // A run that the user started from Pivot takes over the view once. No other program can end a live one.
+    const current=externalState(),started=run!==undefined&&!shown.has(owner)
+    if(!started&&(active?.state==='playing'||
+      current&&current.owner!==owner&&!current.stop&&Date.now()-current.last<=staleMs))
+      throw new Fault('Pivot is showing another simulation.',409)
+    shown.add(owner)
+    finish();external={id:randomUUID(),folder,run,capture,buffer,paused:false,stop:false,last:Date.now(),pid,owner}
     res.json({id:external.id,epoch:buffer.epoch})
   })
-  function contact(body:unknown,frame:boolean){
+  function contact(body:unknown,frame:boolean,owner:Grant){
     const payload=body as {id?:string;epoch?:number;frame?:Frame}|undefined
     const s=externalState()
-    if(!s||s.id!==payload?.id)throw new Fault('Python simulation session closed.',410)
+    if(!s||s.id!==payload?.id||s.owner!==owner)throw new Fault('Python simulation session closed.',410)
     if(!Number.isSafeInteger(payload.epoch)||payload.epoch!<0||payload.epoch!>s.buffer.epoch)throw new Fault('Invalid viewer epoch.')
     if(frame){
       // Validate even a paused or superseded frame; malformed input never mutates state.
@@ -145,9 +160,9 @@ export function liveSimulationRoutes(root:string,host:()=>string,token:string,ti
     s.last=Date.now()
     return {paused:s.paused,epoch:s.buffer.epoch,reset:payload.epoch!==s.buffer.epoch,stop:s.stop}
   }
-  router.post('/sim/external/frame',(req,res)=>res.json(contact(req.body,true)))
-  router.post('/sim/external/heartbeat',(req,res)=>res.json(contact(req.body,false)))
-  router.post('/sim/external/close',(req,res)=>{const s=external;if(s && s.id===req.body?.id)s.stop=true;res.json({closed:true})})
+  router.post('/sim/external/frame',(req,res)=>res.json(contact(req.body,true,res.locals.grant)))
+  router.post('/sim/external/heartbeat',(req,res)=>res.json(contact(req.body,false,res.locals.grant)))
+  router.post('/sim/external/close',(req,res)=>{const s=external;if(s && s.id===req.body?.id && s.owner===res.locals.grant)s.stop=true;res.json({closed:true})})
   router.get('/sim/active',(req,res)=>{
     const s=externalState(),run=req.query.run
     const matches=s&&s.folder===req.query.folder&&(run===undefined?!s.stop:s.run===run)
@@ -187,17 +202,19 @@ export function liveSimulationRoutes(root:string,host:()=>string,token:string,ti
       const python=pythonPath()
       if(!python)throw new Fault('Configure the Pivot Python environment first.',503)
       opening=true
+      let producer:Producer|undefined
       try {
         const candidate=path.join(dir,'train.py')
         const entry=!builtin && (await stat(candidate).catch(()=>undefined))?.isFile() && (await readFile(candidate,'utf8')).includes('--pivot-live')
           ? await inside(dir,'train.py','file') : undefined
-        const env=entry?{...telemetryEnv(folder,host(),token),PIVOT_MODEL_PATH:model,PIVOT_SIMULATOR_DIR:path.join(base,'simulator')}:undefined
-        starting=new NativeModel(python,entry,env)
+        producer=entry?access.producer(folder):undefined
+        const env=producer?{...telemetryEnv(folder,host(),producer.token),PIVOT_MODEL_PATH:model,PIVOT_SIMULATOR_DIR:path.join(base,'simulator')}:undefined
+        starting=new NativeModel(python,entry,env,producer)
         const capture=await starting.request<Capture>({xml:entry?undefined:await readFile(model,'utf8')},entry?300000:15000)
         capture.source={model:path.basename(model),...(entry?{script:path.basename(entry)}:{})}
         if(closed)throw new Fault('Workbench closed.',503)
         active=new LiveSession(starting,capture,model)
-      }catch(err){starting?.stop();throw err}finally{opening=false;starting=undefined}
+      }catch(err){starting?.stop();producer?.revoke();throw err}finally{opening=false;starting=undefined}
     }
     touch()
     res.json({id:active.id,state:active.state,speed:active.speed,capture:active.capture,epoch:active.buffer.epoch,offset:active.buffer.offset,cursor:active.buffer.cursor()})

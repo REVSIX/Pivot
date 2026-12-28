@@ -82,7 +82,9 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:4317` in a browser. Two optional steps add the rest:
+Open the link that Pivot prints. It works once, within 10 minutes, and gives that tab access to your workspace. Reloading the tab keeps working. For a second tab, choose **Open another window** in the command palette. If you close every tab, restart Pivot to get a new link.
+
+Two optional steps add the rest:
 
 **Editor.** Install [Neovim](https://neovim.io/doc/install/), then install the pinned LazyVim plugins. Releases ship with Neovim 0.12.6.
 

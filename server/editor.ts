@@ -9,6 +9,7 @@ import { base, editorEnv, editorHome, nvimPath, profile, executable, pythonPath 
 import { inside, relativePath } from './workspace.ts'
 import { ghPath, taskCommand } from './tasks.ts'
 import { telemetryEnv } from './telemetry.ts'
+import type { Access, Producer } from './access.ts'
 import { platformioLaunch, platformioPath } from './platformio.ts'
 import { SerialLines, type SerialReading } from './serial-telemetry.ts'
 import { isPalette, isTheme, themes } from '../shared/theme.ts'
@@ -82,7 +83,7 @@ function nvim(cwd: string, target: string, user: boolean): Launch {
 export function attachEditor(
   server: Server,
   root: string,
-  token: string,
+  access: Access,
   host: () => string,
   dev = false,
   ingestSerial?: (folder: string, readings: SerialReading[]) => void,
@@ -103,7 +104,8 @@ export function attachEditor(
     const protocol = request.headers['sec-websocket-protocol']
     if (dev && sameOrigin && url.pathname === '/vite-hmr' && protocol === 'vite-hmr') return
     const editor = url.pathname === '/editor'
-    if (!sameOrigin || (!editor && url.pathname !== '/terminal') || protocol !== 'pivot.' + token) {
+    const workspace = protocol?.startsWith('pivot.') && access.find(protocol.slice(6))?.scope === 'workspace'
+    if (!sameOrigin || (!editor && url.pathname !== '/terminal') || !workspace) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
@@ -115,7 +117,8 @@ export function attachEditor(
       let child: ChildProcess | undefined,
         ready = false,
         monitoring = false,
-        task: string | undefined
+        task: string | undefined,
+        producer: Producer | undefined
       const folder = url.searchParams.get('folder') || '.'
       let cwd: string
       let chain = Promise.resolve()
@@ -143,6 +146,7 @@ export function attachEditor(
       ws.on('error', () => ws.terminate())
       ws.on('close', () => {
         clearTimeout(monitorStop)
+        producer?.revoke()
         if (child?.connected) child.disconnect()
       })
       async function launch() {
@@ -179,8 +183,12 @@ export function attachEditor(
           editor && !user
             ? editorEnv()
             : { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+        // No await may follow this check, so a closed session can't be given access.
+        if (ws.readyState !== WebSocket.OPEN) return
+        if (managed && platformBusy) throw new Error('A PlatformIO terminal is active. Wait for it or disconnect the monitor.')
         if (!wsl) {
-          const instrumentation = telemetryEnv(folder, host(), token,embedded?spec.command:undefined)
+          producer = access.producer(folder, embedded || undefined)
+          const instrumentation = telemetryEnv(folder, host(), producer.token,embedded?spec.command:undefined)
           const paths = [
             ...instrumentation.PATH.split(path.delimiter),
             ...(env.PATH || '').split(path.delimiter),
@@ -200,8 +208,6 @@ export function attachEditor(
           for (const key of Object.keys(env))
             if (key.toLowerCase() === 'path' && key !== 'PATH') delete env[key]
         }
-        if (ws.readyState !== WebSocket.OPEN) return
-        if (managed && platformBusy) throw new Error('A PlatformIO terminal is active. Wait for it or disconnect the monitor.')
         if (managed) platformBusy = true
         try {
           child = fork(path.join(base, 'server', 'terminal.ts'), [JSON.stringify(spec)], {
@@ -259,6 +265,7 @@ export function attachEditor(
         child.on('error', () => ws.close(1011, 'Could not start the terminal process.'))
         child.on('close', (code) => {
           clearTimeout(monitorStop)
+          producer?.revoke()
           if (monitoring) serialMonitor?.(folder,false)
           child = undefined
           if (managed) platformBusy = false
@@ -319,6 +326,7 @@ export function attachEditor(
         chain = chain.then(() => message(raw as Buffer)).catch((err) => notice(errorText(err)))
       })
       void launch().catch((err) => {
+        producer?.revoke()
         if (ws.readyState === WebSocket.OPEN) ws.close(1011, errorText(err).slice(0, 100))
       })
     })

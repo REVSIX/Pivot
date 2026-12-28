@@ -10,7 +10,7 @@ An integration connects Pivot to a robotics tool. The registry in `server/integr
 
 Rules:
 
-- **`status()` never contains a secret.** The page and any program with the session token can read it.
+- **`status()` never contains a secret.** Every open Pivot window can read it. Programs that Pivot starts can't: the integration routes need `workspace` access.
 - **Check all input on the server.** `run` receives whatever the caller sent.
 - **`close()` must end every process and connection.** It runs when Pivot shuts down.
 - **Operations can only observe.** The confirmation before a firmware upload exists only in the interface, and that isn't enough here. Before adding an operation that changes a device or moves hardware, add a confirmation that the service checks.

@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { WebSocket } from 'ws'
 import { createWorkbench } from '../server/app.ts'
+import { openWorkbench } from './session.ts'
 import { base } from '../scripts/runtime.mjs'
 import { csv } from '../client/src/model.ts'
 
@@ -15,12 +16,9 @@ test('MuJoCo HTTP run, concurrent request, CSV export and verified terminal conv
   const root = await mkdtemp(path.join(tmpdir(), 'pivot-native-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await copyFile(path.join(base, 'examples/pendulum/pendulum.xml'), path.join(root, 'arm.xml'))
-  const { server, close } = await createWorkbench({ root })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(close)
-  const url = 'http://127.0.0.1:' + server.address().port
-  const { token } = await (await fetch(url + '/api/session')).json()
+  const wb = await createWorkbench({ root })
+  t.after(wb.close)
+  const { origin: url, token } = await openWorkbench(wb)
   const opts = {
     method: 'POST',
     headers: { 'X-Pivot-Token': token, 'Content-Type': 'application/json' },
@@ -44,12 +42,9 @@ test('authenticated editor saves a buffer in the selected folder', { timeout: 40
   const root = await mkdtemp(path.join(tmpdir(), 'pivot-editor-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await writeFile(path.join(root, 'notes.txt'), 'initial-line\n')
-  const { server, close } = await createWorkbench({ root })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(close)
-  const url = 'http://127.0.0.1:' + server.address().port
-  const { token } = await (await fetch(url + '/api/session')).json()
+  const wb = await createWorkbench({ root })
+  t.after(wb.close)
+  const { origin: url, token } = await openWorkbench(wb)
   const socket = new WebSocket(
     url.replace('http:', 'ws:') + '/editor?folder=.&file=notes.txt',
     'pivot.' + token,
@@ -97,9 +92,7 @@ for(let start=0;start<${count};start+=500){
 process.exitCode=7
 `)
   const wb=await createWorkbench({root})
-  wb.server.listen(0,'127.0.0.1');await once(wb.server,'listening')
-  const origin='http://127.0.0.1:'+wb.server.address().port
-  const {token}=await(await fetch(origin+'/api/session')).json()
+  const {origin,token}=await openWorkbench(wb)
   const ws=new WebSocket(origin.replace('http:','ws:')+'/terminal?folder=.&runFile=flood.mjs','pivot.'+token,{origin})
   t.after(async()=>{ws.terminate();await wb.close();await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100})})
   const initial=process.memoryUsage().rss
@@ -158,9 +151,7 @@ pump()
 setInterval(()=>{},1000)
 `)
   const wb=await createWorkbench({root})
-  wb.server.listen(0,'127.0.0.1');await once(wb.server,'listening')
-  const origin='http://127.0.0.1:'+wb.server.address().port
-  const {token}=await(await fetch(origin+'/api/session')).json()
+  const {origin,token}=await openWorkbench(wb)
   const ws=new WebSocket(origin.replace('http:','ws:')+'/terminal?folder=.&runFile=interrupt.mjs','pivot.'+token,{origin})
   t.after(async()=>{ws.terminate();await wb.close();await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100})})
   let pending=0,interrupt=false,draining=false,timer

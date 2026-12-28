@@ -12,7 +12,7 @@ Use Node.js 24.12 or newer. The service runs TypeScript directly through Node's 
 npm ci
 npm run build        # type check, then bundle the client into dist/
 npm test             # unit and API tests, no Python or Neovim needed
-npm run dev          # service and Vite with reload at http://127.0.0.1:4317
+npm run dev          # service and Vite with reload; open the one-time link it prints
 ```
 
 | If you changed | Also run | Needs |
@@ -29,6 +29,7 @@ npm run dev          # service and Vite with reload at http://127.0.0.1:4317
 
 | Change | Start here |
 | --- | --- |
+| API route, or who may call it | `ROUTES` in `server/access.ts`; an unlisted route is refused |
 | Command palette entry or shortcut | `palette()` and the `keydown` listener in `client/src/main.ts` |
 | Toolbar, panel, or static markup | `client/index.html`, then `client/src/layout.ts` |
 | Explorer, Git sidebar, task list | `client/src/explorer.ts`; server side in `server/project-api.ts`, `server/git.ts`, `server/tasks.ts` |
@@ -55,7 +56,8 @@ npm run dev          # service and Vite with reload at http://127.0.0.1:4317
 - **Bound everything that grows:** request bodies, buffers, frames, channels, process time.
 - **Reading a project must not run its code.** Status, diff, task discovery, and model preview are passive.
 - **After an `await` in the client, check that the project or run is still current.** `main.ts` compares `epoch`; `Instrument` and `DebugView` compare `generation`.
-- **Keep the service on 127.0.0.1** and keep the host, origin, and token checks in `server/app.ts`.
+- **Keep the service on 127.0.0.1** and keep the host, origin, and scope checks in `server/app.ts`.
+- **Give a child process only `access.producer()`**, never a workspace token, and revoke it when the process ends. Never log a token or launch secret.
 
 ## Conventions
 

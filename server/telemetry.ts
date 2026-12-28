@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { base, pythonPath } from '../scripts/runtime.mjs'
 import { Fault } from './workspace.ts'
+import type { Grant } from './access.ts'
 import type { SerialReading } from './serial-telemetry.ts'
 
 export interface Point {seq:number; name:string; t:number; value:number|null; unit:string; source?:LiveSource}
@@ -87,6 +88,10 @@ function scope(value:unknown){
   if(typeof value!=='string'||value.length>1024||!value || (value!=='.' && value.split('/').some(s=>!s||s.startsWith('.'))) || /[\\:\x00-\x1f]/.test(value))throw new Fault('Use a project-relative telemetry scope.')
   return value
 }
+/** A producer reports on the project it was started in and no other. */
+export function ownProject(grant:Grant|undefined,folder:unknown){
+  if(grant?.scope==='telemetry'&&folder!==grant.folder)throw new Fault('This access belongs to another project.',403)
+}
 function points(value:unknown):Omit<Point,'seq'>[]{
   if(!Array.isArray(value)||!value.length||value.length>128)throw new Fault('Send 1–128 samples per batch.')
   return value.map(p=>{
@@ -105,6 +110,7 @@ export function createTelemetry(){
     if(scopes.size>8)scopes.delete(scopes.keys().next().value!)
   }
   router.get('/telemetry',(req,res)=>{
+    ownProject(res.locals.grant,req.query.folder??'.')
     const key=scope(req.query.folder??'.'),after=Number(req.query.after??0)
     if(!Number.isSafeInteger(after)||after<0)throw new Fault('Invalid telemetry cursor.')
     const series=scopes.get(key)
@@ -112,6 +118,7 @@ export function createTelemetry(){
     res.json({...state,serialMonitor:monitoredFolder===key})
   })
   router.post('/telemetry',(req,res)=>{
+    ownProject(res.locals.grant,req.body?.folder)
     const key=scope(req.body?.folder), batch=points(req.body?.samples)
     const series=scopes.get(key)??new Series()
     const result=series.add(batch)

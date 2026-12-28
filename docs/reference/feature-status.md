@@ -41,7 +41,7 @@ Pivot hasn't reached 1.0, so even stable features can change between releases.
 | --- | --- |
 | Python telemetry SDK (`ide_telem`) and `telem` command | [Available](telemetry-sdk.md) |
 | AdvantageScope and Foxglove | By [exporting files](../guides/telemetry.md#export). There's no live connection. |
-| Local HTTP API | Internal. Pivot's own window uses it, it needs a token that changes at every start, and it can change without notice. |
+| Local HTTP API | Internal. Pivot's own window uses it, it needs access that only a window you launched receives, and it can change without notice. |
 | MCP server for coding agents | Not built |
 | Plugins or extensions | Not built |
 

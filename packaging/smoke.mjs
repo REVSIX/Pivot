@@ -60,9 +60,6 @@ async function session(host,args,expectedRoot,state,visit) {
   try {
     const page=await pageTarget(child,debugPort,state)
     const origin=new URL(page.url).origin
-    const session=await (await fetch(origin+'/api/session')).json()
-    assert.ok(session.token)
-    await verifyProject(origin,session.token,expectedRoot)
     cdp=new WebSocket(page.webSocketDebuggerUrl)
     await new Promise((resolve,reject)=>{cdp.onopen=resolve;cdp.onerror=reject})
     let id=0
@@ -82,11 +79,21 @@ async function session(host,args,expectedRoot,state,visit) {
       cdp.send(JSON.stringify({id:req,method:'Runtime.evaluate',params:{expression,returnByValue:true}}))
       return reply
     }
+    // An upgrade check also starts the previous release, which signs in differently.
+    let token
+    for(let attempt=0;attempt<50&&!token;attempt++){
+      token=await evaluate("sessionStorage.getItem('pivot.session')")
+      if(!token)token=(await (await fetch(origin+'/api/session')).json()).token
+      if(!token)await wait(100)
+    }
+    assert.ok(token,'The window did not get access')
+    assert.equal(await evaluate('location.hash+location.search'),'','The launch link must leave the address')
+    await verifyProject(origin,token,expectedRoot)
     const visible=await evaluate('document.body.innerText')
     assert.match(visible,/simulation/i)
     assert.match(visible,/pivot/i)
     console.log('Workbench loaded in '+Math.round(performance.now()-t0)+' ms at '+origin)
-    await visit?.({origin,token:session.token,evaluate})
+    await visit?.({origin,token,evaluate})
     // The test workspace is empty. It is safe to close without interactive unsaved-session prompts.
     await evaluate("window.addEventListener('beforeunload', e=>e.stopImmediatePropagation(), true);window.chrome.webview.postMessage('close');true")
     const timeout=Symbol('timeout')

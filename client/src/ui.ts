@@ -8,7 +8,22 @@ let statusTimer=0
 export function message(text:string){el('toast').textContent=text;clearTimeout(statusTimer);statusTimer=window.setTimeout(()=>el('toast').textContent='',6500)}
 export function report(e:unknown){message(e instanceof Error?e.message:String(e))}
 export let token=''
-export function setToken(v:string){token=v}
+const SESSION='pivot.session'
+/** Trade the one-time link for this tab's access. sessionStorage lets a reload or a restored tab keep it. */
+export async function connect(){
+ const launch=new URLSearchParams(location.hash.slice(1)).get('launch')
+ if(location.hash||location.search)history.replaceState(null,'',location.pathname)
+ if(launch){
+  const response=await fetch('/api/session/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({launch})})
+  if(response.ok){token=(await response.json()).token;sessionStorage.setItem(SESSION,token)}
+ }
+ // The same link opened again in this tab is spent, but the tab still has its own access.
+ token||=sessionStorage.getItem(SESSION)||''
+ const response=await fetch('/api/session',{headers:{'X-Pivot-Token':token}})
+ if(response.status===403){token='';sessionStorage.removeItem(SESSION);return}
+ if(!response.ok)throw new Error('Request failed ('+response.status+')')
+ return await response.json() as {initial:string}
+}
 export async function api<T>(endpoint:string,data?:object,signal?:AbortSignal):Promise<T>{
  const response=await fetch('/api/'+endpoint,{method:data?'POST':'GET',headers:{'X-Pivot-Token':token,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,signal})
  if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||'Request failed ('+response.status+')')

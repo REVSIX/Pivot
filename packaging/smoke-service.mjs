@@ -20,23 +20,30 @@ const lines = createInterface({ input: service.stdout })
 try {
   const portReady = new Promise((resolve) => {
     lines.on('line', (line) => {
-      const port = /^PIVOT_READY (\d+)$/.exec(line)?.[1]
-      if (port) resolve(port)
+      const ready = /^PIVOT_READY (\d+) ([0-9a-f]{64})$/.exec(line)
+      if (ready) resolve(ready.slice(1))
     })
   })
   service.stdin.write('start\n')
-  const port = await Promise.race([
+  const ready = await Promise.race([
     portReady,
     exited.then(([code]) => { throw new Error('Installed service exited before readiness (' + code + ')') }),
     wait(25000, null, { ref: false }),
   ])
-  assert.ok(port, 'Installed service did not start')
+  assert.ok(ready, 'Installed service did not start')
+  const [port, launch] = ready
   const origin = 'http://127.0.0.1:' + port
   const response = await fetch(origin, { signal: AbortSignal.timeout(5000) })
   assert.equal(response.status, 200)
   assert.match(await response.text(), /<title>Pivot/)
-  const { token } = await (await fetch(origin + '/api/session')).json()
-  assert.ok(token)
+  assert.equal((await fetch(origin + '/api/session')).status, 403)
+  const exchanged = await fetch(origin + '/api/session/exchange', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ launch }),
+  })
+  assert.equal(exchanged.status, 200)
+  const { token } = await exchanged.json()
   const project = await (await fetch(origin + '/api/project?folder=.', {
     headers: { 'X-Pivot-Token': token },
   })).json()

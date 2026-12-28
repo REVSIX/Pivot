@@ -10,6 +10,10 @@ Find the message or symptom, then try the steps in order. Restart Pivot after in
 
 **My theme and editor choice were reset.** Settings belong to the network port Pivot uses. If another program had taken that port, Pivot chose a new one and started with fresh settings. Your projects aren't affected. Set your theme and editor again.
 
+**"Pivot needs a new link."** Each link that `npm start` prints opens one window, once, within 10 minutes. If Pivot is open in another tab, choose **Open another window** in its command palette. Otherwise restart Pivot in its terminal and open the new link. In the Windows app, close Pivot and open it again.
+
+**"Pivot is showing another simulation."** A script started from a terminal can't replace a playing model or another live viewer. Stop that one, then run the script again.
+
 **"Run npm run build first."** You're running from source. Run `npm run build`, then `npm start`.
 
 ## Python and simulation

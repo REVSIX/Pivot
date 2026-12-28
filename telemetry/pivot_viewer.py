@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 import urllib.parse
 from threading import Condition, RLock, Thread
@@ -164,7 +165,11 @@ class PivotViewer:
                         for name, value, unit in samples:
                             if math.isfinite(value) and all(ord(char) >= 32 for char in name[:96]):
                                 ide_telem.log(name[:96], value, unit=unit, timestamp=frame["t"])
-                except (OSError, ValueError, KeyError):
+                except (OSError, ValueError, KeyError) as error:
+                    if self.id is None and isinstance(error, urllib.error.HTTPError) and error.code == 409:
+                        # Don't wait for the view: taking it later would end what the user is watching.
+                        print("Pivot is showing another simulation; script continues without a view.", file=sys.stderr)
+                        break
                     if not disconnected:
                         print("Pivot viewer disconnected; script continues.", file=sys.stderr)
                     disconnected = True

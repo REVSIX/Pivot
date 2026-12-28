@@ -1,12 +1,13 @@
 # Security and trust
 
-Pivot runs development tools with the user's permissions. It assumes that the computer has one trusted user and that the open project is trusted.
+Pivot runs development tools with the user's permissions. It assumes that the open project is trusted. Access to the service itself is limited: only a window that the user launched controls the workspace.
 
 ## What Pivot protects
 
 | Boundary | Protection | Code |
 | --- | --- | --- |
-| Other websites | The service listens on 127.0.0.1 and checks the host and origin. API calls need a token, and WebSockets need it as a subprotocol. The page has a restrictive content security policy. | `server/app.ts`, `server/editor.ts` |
+| Other websites | The service listens on 127.0.0.1 and checks the host and origin. The page has a restrictive content security policy. | `server/app.ts`, `server/editor.ts` |
+| Other local clients | Every API route and WebSocket needs a credential with the right scope. Anonymous requests get only the static page. | `server/access.ts`, `server/app.ts`, `server/editor.ts` |
 | Files outside the project | API paths are checked by name and again after resolving links. Links that leave the root are refused. | `inside()` in `server/workspace.ts` |
 | Private files in the API | Most dotfiles are hidden from listings and file routes. | `allowedName()` |
 | Code execution while browsing | Listing, status, diff, task discovery, and model preview don't run project code. Git filters, external diffs, and file monitors are off for automatic reads. | `server/git.ts`, `server/tasks.ts` |
@@ -15,10 +16,28 @@ Pivot runs development tools with the user's permissions. It assumes that the co
 | Robot motion from viewing | The Viam worker declares only reading calls and holds no Viam session, so it can't take over the session that protects a running script. | `server/integrations/viam-worker.ts` |
 | Leftover processes | A Windows job object ends all children with the host. | `desktop/Pivot.cs` |
 
+## Access to the service
+
+| Credential | Who gets it | What it allows | When it ends |
+| --- | --- | --- | --- |
+| Launch secret | The Windows host over its private pipe, or the terminal that ran `npm start` or `npm run dev` | One exchange for workspace access | After one use, or 10 minutes |
+| `workspace` | The page that exchanged a launch secret | Files, Git, tasks, terminals, editors, runs, and reading telemetry | When the service stops |
+| `telemetry` | Each program that Pivot starts in a terminal, editor, or `train.py` worker | Sending and reading its own project's telemetry, and showing its own viewer frames | When that program or its terminal ends |
+
+- The service keeps SHA-256 digests in memory and never writes a credential to disk or a log. Restarting it invalidates everything.
+- `ROUTES` in `server/access.ts` lists every route with its allowed scopes. The check runs before any handler, compares the exact method and path, and refuses a route that isn't listed.
+- The launch secret travels in the URL fragment, which browsers don't send to servers. The page removes it from the address before the exchange.
+- The page keeps its access in `sessionStorage`, so a reload or a tab that the browser restores keeps working. A new tab doesn't inherit it. **Open another window** in the command palette creates a new one-time link.
+- A viewer belongs to the program that registered it. Another program can't send its frames, close it, or replace it while it is live. A run that the user starts from Pivot may take over the view.
+
+A future agent needs its own scope in `Scope` and its own entries in `ROUTES`. Don't give it `workspace`.
+
 ## What Pivot doesn't protect
 
-- **Other programs or accounts on the same computer.** The token stops websites. It doesn't identify a local process. Don't run Pivot on a computer where other people have accounts, and don't forward its port to a network.
-- **Code that the user runs.** Terminals, scripts, tasks, Git hooks, and a personal Neovim setup have the user's full permissions. Processes in a Pivot terminal also receive the session token.
+- **Programs that run as the same user.** Scopes limit what the service does for a program. They aren't an operating system sandbox, and a program with the user's permissions can still read that user's files and processes.
+- **A duplicated tab.** Browsers copy `sessionStorage` when the user duplicates a tab, so the copy has the same access.
+- **A forwarded port.** Traffic isn't encrypted. Don't expose the service to a network.
+- **Code that the user runs.** Terminals, scripts, tasks, Git hooks, and a personal Neovim setup have the user's full permissions.
 - **A project with a live runner.** Running a model starts the project's `train.py` if that file contains `--pivot-live`.
 - **Downloaded installers.** The MSI is unsigned. The published checksum finds a damaged download, but someone who could replace the installer could also replace the checksum.
 
@@ -28,6 +47,6 @@ The service contacts the network for Git operations the user starts, and for the
 
 ## When you change a boundary
 
-Add a test for the refusal, not only for the allowed case. `tests/workbench.test.ts` covers the host, origin, token, and path rules. `tests/projects.test.ts` covers links, stale saves, and Git filters.
+Add a test for the refusal, not only for the allowed case. `tests/workbench.test.ts` covers the host, origin, launch, scope, and path rules. `tests/projects.test.ts` covers links, stale saves, and Git filters.
 
 Physical hardware needs an extra rule: a request that can move or flash a device must come from an explicit user action. PlatformIO upload does this with a confirmation in the UI. The server doesn't enforce it, so a future agent-facing API needs its own check.

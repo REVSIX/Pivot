@@ -8,9 +8,9 @@ const wb=await createWorkbench({root:path.join(base,'examples')})
 wb.server.listen(0,'127.0.0.1');await once(wb.server,'listening')
 const url='http://127.0.0.1:'+wb.server.address().port+'/api'
 try{
-  const {token}=await(await fetch(url+'/session')).json()
+  const token=wb.access.exchange(wb.access.launch()),producer=wb.access.producer('pendulum').token
   async function post(route,body){
-    const res=await fetch(url+route,{method:'POST',headers:{'X-Pivot-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+    const res=await fetch(url+route,{method:'POST',headers:{'X-Pivot-Token':route==='/telemetry'?producer:token,'Content-Type':'application/json'},body:JSON.stringify(body)})
     if(!res.ok)throw Error(await res.text())
     return res.json()
   }

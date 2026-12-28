@@ -2,7 +2,7 @@ import './style.css'
 import './serial.css'
 import './viam.css'
 import {icon} from './icons.ts'
-import {api,bridge,button,choices,close,confirmAction,content,dialog,el,fuzzy,message,modal,native,node,pref,promptText,query,readPref,report,run,setToken,token,type Action} from './ui.ts'
+import {api,bridge,button,choices,close,confirmAction,connect,content,dialog,el,fuzzy,message,modal,native,node,pref,promptText,query,readPref,report,run,token,type Action} from './ui.ts'
 import {initializeLayout,current,focusEditorLayout,layoutActions,modeActions,setMode,showShell,sidebar,type Mode} from './layout.ts'
 import {installSimulationFullscreen} from './simulation-fullscreen.ts'
 import {Instrument} from './instrument.ts'
@@ -290,6 +290,10 @@ function music(){const host=el('spotify-frame')
  const u=new URL(value),match=/^\/(?:intl-[a-z]+\/)?(track|playlist|album|episode)\/([A-Za-z0-9]{22})\/?$/.exec(u.pathname)
  if(u.origin!=='https://open.spotify.com'||!match)throw Error('Use an open.spotify.com track, playlist, album, or episode link.')
  const frame=node('iframe');frame.title='Spotify player';frame.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';frame.src='https://open.spotify.com/embed/'+match[1]+'/'+match[2]+'?theme=0';host.replaceChildren(frame);host.hidden=false;pref('spotify',u.href);el('music-caption').textContent='Close player'})}
+async function openWindow(){
+ const {launch}=await api<{launch:string}>('session/launch',{})
+ window.open('/#launch='+launch,'_blank','noopener')
+}
 function palette(){
  const actions:Action[]=[
   ...modeActions,...layoutActions,...(explorer?.gitActions()||[]),
@@ -335,6 +339,7 @@ function palette(){
   {label:'Spotify player',do:music},
   {label:'Editor profile',do:profileMenu}
  ]
+ if(!native)actions.push({label:'Open another window',do:openWindow})
  if(explorer?.wsl)actions.push({label:'New WSL terminal',do:()=>newShell({shell:'wsl'})})
  for(const t of explorer?.tasks||[])actions.push({label:'Task · '+t.label,do:()=>explorer?.runTask(t.id)})
  choices('Command palette',actions,'Type a command…',{
@@ -375,10 +380,19 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('focus',refreshSoon)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshSoon();instrument.paint()}})
 document.addEventListener('contextmenu',event=>event.preventDefault())
+// Opening a new link in this tab changes only the fragment, which doesn't load the page.
+window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#launch='))location.reload()})
 async function boot(){installSimulationFullscreen();initializeLayout(()=>{
  updateRunButton()
  instrument.paint()
- });appearance.apply();const session=await api<{token:string;initial:string}>('session');setToken(session.token);instrument.sessionToken=session.token
+ });appearance.apply()
+ const session=await connect()
+ if(!session){
+  modal('Pivot needs a new link')
+  content.append(node('p',native?'This window lost its access. Close Pivot and open it again.':'Each link that Pivot prints opens one window, once. Restart Pivot in its terminal and open the new link. If Pivot is open in another tab, use “Open another window” in its command palette.','hint'))
+  return
+ }
+ instrument.sessionToken=token
  void appearance.loadCatalog().then(()=>refreshPaletteCatalog())
  const saved=readPref('folder',session.initial);try{await loadProject(saved)}catch(e){if(saved===session.initial)throw e;await loadProject(session.initial)}}
 void boot().catch(report)

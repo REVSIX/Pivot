@@ -33,7 +33,7 @@ If the model's project has a `train.py` that contains `--pivot-live`, opening a 
 
 Scripts started directly from a terminal can import `pivot_viewer.launch_passive`, which uses the same sender. Heartbeats do not acquire the physics lock. The sender retries failed requests with bounded backoff and retains at most one pending frame.
 
-There is one external session per service. A new viewer replaces it. Silence marks the view stale, not stopped. An explicit stop/close is returned to the sender when contact resumes; an ended process is no longer active. A service restart that invalidates the session token leaves the script running independently; stop it from the terminal. Both native and external sessions use a bounded frame buffer with a monotonic cursor and an epoch incremented on reset. External frames carry their epoch; superseded frames cannot enter the new recording.
+There is one external session per service, owned by the program that registered it. A run started from Pivot's **Run file** takes over the view. Any other program gets 409 while a model is playing or another viewer is live, and its script continues without a view. Silence marks the view stale, not stopped. An explicit stop/close is returned to the sender when contact resumes; an ended process is no longer active. A service restart that invalidates the script's access leaves the script running independently; stop it from the terminal. Both native and external sessions use a bounded frame buffer with a monotonic cursor and an epoch incremented on reset. External frames carry their epoch; superseded frames cannot enter the new recording.
 
 ## Telemetry
 
