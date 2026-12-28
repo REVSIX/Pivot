@@ -52,3 +52,16 @@ class ConversionTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     convert(source)
                 self.assertFalse(source.with_suffix(".mcap").exists())
+
+
+    def test_sdk_snapshot_preserves_invalid_sample(self):
+        entry = Path(__file__).resolve().parents[1] / "simulator" / "telemetry_mcap.py"
+        samples = [{"name": "error", "value": value, "unit": "rad", "t": t}
+                   for t, value in enumerate([1.0, None, 3.0])]
+        result = subprocess.run([sys.executable, str(entry)], input=json.dumps(samples).encode(),
+                                capture_output=True, check=True)
+        records = list(make_reader(io.BytesIO(result.stdout)).iter_messages())
+        self.assertEqual([json.loads(message.data)["value"] for _, _, message in records],
+                         [1.0, None, 3.0])
+        self.assertEqual(json.loads(records[0][0].data)["properties"]["value"]["type"],
+                         ["number", "null"])

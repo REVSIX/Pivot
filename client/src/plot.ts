@@ -73,3 +73,19 @@ export function graph(
   g.fillStyle = tint(joint)
   g.fill()
 }
+
+/** Project SDK values onto the canvas, preserving invalid samples as breaks. */
+export function sdkTraceSegments(list:{t:number;value:number|null}[],w:number,h:number){
+  const values=list.flatMap(p=>p.value===null?[]:[p.value])
+  if(!values.length)return []
+  const min=Math.min(...values),max=Math.max(...values),times=list.map(p=>p.t)
+  const t0=Math.min(...times),t1=Math.max(...times)
+  const segments:{x:number;y:number}[][]=[]
+  let segment:{x:number;y:number}[]=[]
+  for(const p of list){
+    if(p.value===null){if(segment.length)segments.push(segment);segment=[];continue}
+    segment.push({x:(p.t-t0)/(t1-t0||1)*w,y:h-3-(p.value-min)/(max-min||1)*(h-6)})
+  }
+  if(segment.length)segments.push(segment)
+  return segments
+}

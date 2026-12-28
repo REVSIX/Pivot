@@ -20,6 +20,9 @@ _lock = threading.Lock()
 _thread = None
 _dropped = 0
 _sent = 0
+_invalid = 0
+_warned = set()
+_MISSING = object()
 
 def request(method, suffix="", payload=None):
     addr = urllib.parse.urlsplit(_url)
@@ -48,31 +51,81 @@ def _sender():
         finally:
             for _ in items: _pending.task_done()
 
-def log(name_or_value, value=None, *, name=None, unit="", timestamp=None):
-    """Queue a sample. Prefer log('name', value) for timing-sensitive or ambiguous code."""
+def _number(value):
+    # NumPy is optional; single-element arrays and scalars can be unboxed.
+    if type(value).__module__.split(".")[0] == "numpy":
+        if value.size != 1:
+            raise ValueError("Expected one numerical value.")
+        value = value.item()
+    if isinstance(value, (bool, str, bytes, bytearray)):
+        raise ValueError("Expected a numerical value.")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("Expected a finite value.")
+    return result
+
+def _label(value, limit, required=False):
+    return (isinstance(value, str) and len(value) <= limit
+            and (not required or bool(value.strip()))
+            and not any(ord(c) < 32 for c in value))
+
+def _bad_sample(name, reason):
+    global _invalid
+    with _lock:
+        _invalid += 1
+        # Bound warning memory, even for dynamically generated signal names.
+        key = name if _label(name, 96, True) else None
+        if len(_warned) >= 4096 and key not in _warned:
+            key = None
+        if key not in _warned:
+            _warned.add(key)
+            try:
+                print(f"Pivot telemetry: invalid sample for {key or 'unknown signal'} ({reason}).",
+                      file=sys.stderr)
+            except Exception:
+                pass
+    if os.getenv("PIVOT_TELEMETRY_STRICT") == "1":
+        raise ValueError(reason)
+
+def log(name_or_value, value=_MISSING, *, name=None, unit="", timestamp=None):
+    """Queue a sample without interrupting the controller; invalid values become gaps."""
     global _thread, _dropped
     if not _enabled: return False
-    if value is None:
+    if value is _MISSING:
         value = name_or_value
         if name is None:
             candidates = [k for k,v in sys._getframe(1).f_locals.items() if v is value and not k.startswith("_")]
             name = candidates[0] if len(candidates)==1 else "value"
     else:
         name = name_or_value
-    val = float(value)
-    t = time.monotonic() - _origin if timestamp is None else float(timestamp)
-    if not isinstance(name,str) or not 0 < len(name) <= 96 or not isinstance(unit,str) or len(unit)>24 or t<0 or not math.isfinite(t) or not math.isfinite(val):
-        raise ValueError("Expected a named finite sample with nonnegative time.")
-    if _thread is None:
-        with _lock:
-            if _thread is None:
-                _thread=threading.Thread(target=_sender,name="pivot-telemetry",daemon=True)
-                _thread.start()
-    try: _pending.put_nowait({"name":name,"value":val,"t":t,"unit":unit})
-    except queue.Full:
+    try:
+        if not _label(name, 96, True) or not _label(unit, 24):
+            raise ValueError("Invalid metadata.")
+        t = time.monotonic() - _origin if timestamp is None else _number(timestamp)
+        if t < 0:
+            raise ValueError("Invalid timestamp.")
+    except Exception:
+        _bad_sample(name, "invalid metadata or timestamp")
+        return False
+    valid = True
+    try:
+        val = _number(value)
+    except Exception:
+        _bad_sample(name, "expected a finite numerical value")
+        val = None
+        valid = False
+    try:
+        if _thread is None:
+            with _lock:
+                if _thread is None:
+                    thread = threading.Thread(target=_sender,name="pivot-telemetry",daemon=True)
+                    thread.start()
+                    _thread = thread
+        _pending.put_nowait({"name":name,"value":val,"t":t,"unit":unit})
+    except Exception:
         _dropped += 1
         return False
-    return True
+    return valid
 
 def flush(timeout=2.5):
     """Wait for queued samples outside the control loop. Returns False on timeout."""
@@ -83,6 +136,6 @@ def flush(timeout=2.5):
     return True
 
 def stats():
-    return {"enabled":_enabled,"sent":_sent,"dropped":_dropped,"pending":_pending.unfinished_tasks}
+    return {"enabled":_enabled,"sent":_sent,"dropped":_dropped,"invalid":_invalid,"pending":_pending.unfinished_tasks}
 
 atexit.register(flush)
