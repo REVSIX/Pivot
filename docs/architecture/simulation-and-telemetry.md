@@ -56,11 +56,12 @@ A point has a sequence number, name, time, value, unit, and an optional `serial`
 | Samples kept per project, shared by all signals | 8,192 |
 | Projects kept in memory | 8 |
 | SDK signal names per project | 128 |
+| Rejected SDK names retained for diagnostics per project | 128 |
 | Serial signal names per project | 512 |
 | Samples per request | 128 |
 | Samples kept by the Debug panel | 4,096 SDK and 8,192 serial |
 
-`ide_telem.log` puts a sample in a 4,096-item queue and returns. A daemon thread sends batches. When the queue is full or a request fails, the SDK counts the samples as dropped. `ide_telem.stats()` reports the counts.
+`ide_telem.log` puts a sample in a 4,096-item queue and returns. A daemon thread sends batches. When the queue is full or a request fails, the SDK counts the samples as dropped. At the SDK signal limit, accepted samples keep their sequence order and only new-name samples are dropped. The POST response includes the accepted count and distinct rejected names in that batch. Debug tracks bounded rejection diagnostics independently of sample cursors, including batches with no accepted samples. `ide_telem.stats()` reports the counts.
 
 ### Clocks and runs
 

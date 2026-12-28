@@ -22,6 +22,8 @@ _dropped = 0
 _sent = 0
 _invalid = 0
 _warned = set()
+_rejected_warned = set()
+_rejected_overflow = False
 _MISSING = object()
 
 def request(method, suffix="", payload=None):
@@ -44,12 +46,37 @@ def _sender():
             try: items.append(_pending.get(timeout=max(0,end-time.monotonic())))
             except queue.Empty: break
         try:
-            request("POST", payload={"folder":_folder,"samples":items})
-            _sent += len(items)
+            result = request("POST", payload={"folder":_folder,"samples":items})
+            count = result.get("count") if isinstance(result, dict) else None
+            if type(count) is not int or not 0 <= count <= len(items):
+                raise ValueError("Invalid telemetry acknowledgement.")
+            _sent += count
+            _dropped += len(items) - count
+            rejected = result.get("rejected", [])
+            if isinstance(rejected, list):
+                _warn_rejected(rejected)
         except (OSError, ValueError):
             _dropped += len(items)
         finally:
             for _ in items: _pending.task_done()
+
+def _warn_rejected(names):
+    global _rejected_overflow
+    for name in names:
+        if not _label(name, 96, True) or name in _rejected_warned:
+            continue
+        if len(_rejected_warned) >= 128:
+            if _rejected_overflow:
+                continue
+            _rejected_overflow = True
+            message = "Pivot telemetry: 128 signal limit reached; further rejected names suppressed."
+        else:
+            _rejected_warned.add(name)
+            message = f"Pivot telemetry: 128 signal limit reached; rejected {name!r}."
+        try:
+            print(message, file=sys.stderr)
+        except Exception:
+            pass
 
 def _number(value):
     # NumPy is optional; single-element arrays and scalars can be unboxed.

@@ -2,6 +2,7 @@ import { api,button,content,el,hue,modal,node,pref,query,readPref,download,messa
 import type {Capture,Frame} from './model.ts'
 import {graph,tint,sdkTraceSegments} from './plot.ts'
 import {SerialDashboard,type SerialPoint} from './serial-dashboard.ts'
+import {SignalLimitWarnings,type SignalLimitState} from './telemetry-rejections.ts'
 type Point=Omit<SerialPoint,'value'>&{value:number|null;seq:number;source?:'serial'}
 type Channel={id:string;name:string;unit:string;i:number;field:'q'|'v'|'sdk'}
 export class DebugView{
@@ -11,6 +12,7 @@ export class DebugView{
  private generation=0;private clearing=false
  private serialHistory:SerialPoint[]=[];private serialLatest=new Map<string,SerialPoint>()
  private monitorOpen=false
+ private limitWarnings=new SignalLimitWarnings()
  onSerialConnect=()=>{}
  private serial=new SerialDashboard(()=>this.onSerialConnect())
  private source?:Capture;private sourceIndex=0;private clearedThrough?:Frame;private frameOffset=0
@@ -18,11 +20,13 @@ export class DebugView{
  show(tab:string){this.tab=tab;this.filter='';this.inputTab='';this.signature=undefined;this.paint()}
  serialMonitor(open:boolean){this.monitorOpen=open;this.paint()}
  private resetSerial(){this.serialHistory=[];this.serialLatest=new Map();this.serial.reset()}
- setProject(folder:string){this.generation++;this.clearing=false;this.scope=folder;this.seq=0;this.history=[];this.sdk.clear();this.monitorOpen=false;this.resetSerial();this.logs=[];this.frozen=false;this.source=undefined;this.sourceIndex=0;this.clearedThrough=undefined;this.frameOffset=0;this.capture=undefined;this.index=0;this.signature=undefined;const selected=readPref<string[]|null>('channels.'+folder,null);this.explicit=selected!==null;this.selection=new Set(selected||[]);clearInterval(this.interval);this.interval=window.setInterval(()=>void this.poll(),330);this.log('Workspace opened');void this.poll()}
+ setProject(folder:string){this.generation++;this.clearing=false;this.scope=folder;this.seq=0;this.history=[];this.sdk.clear();this.monitorOpen=false;this.resetSerial();this.limitWarnings.reset();this.logs=[];this.frozen=false;this.source=undefined;this.sourceIndex=0;this.clearedThrough=undefined;this.frameOffset=0;this.capture=undefined;this.index=0;this.signature=undefined;const selected=readPref<string[]|null>('channels.'+folder,null);this.explicit=selected!==null;this.selection=new Set(selected||[]);clearInterval(this.interval);this.interval=window.setInterval(()=>void this.poll(),330);this.log('Workspace opened');void this.poll()}
  async poll(){if(this.pending||this.clearing||document.hidden||!this.scope)return;this.pending=true;const scope=this.scope,generation=this.generation
- try{const d=await api<{samples:Point[];channels:Point[];cursor:number;dropped:number;serialMonitor?:boolean}>(query('telemetry',{folder:scope,after:String(this.seq)}));if(generation!==this.generation)return
+ try{const d=await api<{samples:Point[];channels:Point[];cursor:number;dropped:number;serialMonitor?:boolean}&SignalLimitState>(query('telemetry',{folder:scope,after:String(this.seq)}));if(generation!==this.generation)return
  const monitorChanged=this.monitorOpen!==Boolean(d.serialMonitor)
  this.monitorOpen=Boolean(d.serialMonitor)
+ if(d.cursor<this.seq)this.limitWarnings.reset()
+ for(const warning of this.limitWarnings.update(d))this.log(warning)
  if(d.samples.length||d.cursor!==this.seq){
   if(d.cursor<this.seq){this.history=[];this.sdk.clear();this.resetSerial()}
   const serial=d.samples.filter((p):p is Point & SerialPoint=>p.source==='serial'&&p.value!==null)
@@ -48,7 +52,7 @@ export class DebugView{
   try{
    await api('telemetry/clear',{folder:this.scope})
    if(generation!==this.generation)return
-   this.seq=0;this.history=[];this.sdk.clear();this.resetSerial();this.signature=undefined
+   this.seq=0;this.history=[];this.sdk.clear();this.resetSerial();this.limitWarnings.reset();this.signature=undefined
    this.clearedThrough=this.source?.frames.at(-1)
    this.update(this.source,this.sourceIndex)
    message('Telemetry cleared.')

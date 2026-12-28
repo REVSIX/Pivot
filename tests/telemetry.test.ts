@@ -63,3 +63,56 @@ test('telemetry CSV formats preserve names with quoting or reversible escapes', 
   assert.match(advantageScope.headers.get('content-disposition')??'',/pivot-telemetry-advantagescope\.csv/)
   assert.equal(await advantageScope.text(),'Timestamp,Key,Value\n0.5,arm%2C "left",2\n1,torque,-1.5\n2,arm%252C "left",0\n')
 })
+
+test('signal limit preserves known samples, reports rejected names once per batch and resets on clear', async t => {
+  const app=express()
+  app.use(express.json(),telemetryRoutes())
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening')
+  t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())))
+  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/telemetry'
+  const sample=(name:string,value=1)=>({name,unit:'',t:1,value})
+  const post=async(samples:unknown[],folder='arm')=>{
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples,folder})})
+    assert.equal(response.status,200)
+    return response.json()
+  }
+  const snapshot=async(after=0,folder='arm')=>(await fetch(url+'?folder='+folder+'&after='+after)).json()
+  assert.deepEqual(await post(Array.from({length:127},(_,i)=>sample('joint/'+i))),{cursor:127,count:127,rejected:[]})
+  assert.deepEqual(await post([sample('last'),sample('extra'),sample('joint/0',2),sample('extra'),sample('last',3)]),
+    {cursor:130,count:3,rejected:['extra']})
+  assert.deepEqual(await post([sample('extra'),sample('another')]),{cursor:130,count:0,rejected:['extra','another']})
+  const state=await snapshot(127)
+  assert.deepEqual(state.samples.map(({name,value,seq}:{name:string;value:number;seq:number})=>[name,value,seq]),
+    [['last',1,128],['joint/0',2,129],['last',3,130]])
+  assert.equal(state.channels.length,128)
+  assert.deepEqual(state.rejected,['extra','another'])
+  assert.equal(state.signalLimit,128)
+  assert.equal(state.rejectedOverflow,false)
+  assert.deepEqual((await snapshot(130)).rejected,['extra','another'])
+  assert.deepEqual((await snapshot(0,'other')).rejected,[])
+  await fetch(url+'/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'arm'})})
+  assert.deepEqual((await snapshot()).rejected,[])
+  assert.deepEqual(await post([sample('extra')]),{cursor:1,count:1,rejected:[]})
+})
+
+test('rejected names remain bounded but each batch reports every rejected name', async t => {
+  const app=express()
+  app.use(express.json(),telemetryRoutes())
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening')
+  t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())))
+  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/telemetry'
+  const post=async(prefix:string)=> {
+    const samples=Array.from({length:128},(_,i)=>({name:prefix+i,t:1,unit:'',value:1}))
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'.',samples})})
+    assert.equal(response.status,200);return response.json()
+  }
+  await post('known/')
+  assert.equal((await post('rejected/')).rejected.length,128)
+  const overflow=await post('overflow/')
+  assert.equal(overflow.count,0);assert.equal(overflow.rejected.length,128)
+  const state=await (await fetch(url+'?after=128')).json()
+  assert.equal(state.rejected.length,128)
+  assert.equal(state.rejectedOverflow,true)
+  assert.equal(state.cursor,128)
+  assert.equal(state.samples.length,0)
+})
