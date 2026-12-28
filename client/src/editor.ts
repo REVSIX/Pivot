@@ -44,7 +44,7 @@ export function launch(host:HTMLElement,token:string,folder:string,kind:'editor'
   return true
  })
  term.onData(data=>{if(ready)send({type:'input',data})})
- ws.onmessage=e=>{if(typeof e.data==='string'){term.write(e.data);return}
+ ws.onmessage=e=>{if(typeof e.data==='string'){const text=e.data;term.write(text,()=>send({type:'ack',count:text.length}));return}
  const ctrl=new TextDecoder().decode(e.data)
  if(ctrl==='ready'){
   ready=true;size();pendingMoves.splice(0).forEach(send)

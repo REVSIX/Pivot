@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { setTimeout as wait } from 'node:timers/promises'
 import { type Palette, isPalette } from '../shared/theme.ts'
 import { themeExpression } from './nvim-theme.ts'
+import { TERMINAL_HIGH, TERMINAL_LOW, TERMINAL_HARD } from './terminal-flow.ts'
 const { command, args, cwd, address } = JSON.parse(process.argv[2]) as {
   command: string
   args: string[]
@@ -13,6 +14,9 @@ const { command, args, cwd, address } = JSON.parse(process.argv[2]) as {
 const nativePackage = 'node-pty'
 type Input =
   | { type: 'input'; data: string }
+  | { type: 'ack'; count: number }
+  | { type: 'pause' }
+  | { type: 'resume' }
   | { type: 'resize'; cols: number; rows: number }
   | { type: 'open'; file: string }
   | { type: 'theme'; palette: Palette }
@@ -43,26 +47,54 @@ try {
     name: 'xterm-256color',
     useConptyDll: process.platform === 'win32',
   })
-  let pending = 0
+  // Keep an end-to-end credit window here as well as in the service. Pausing
+  // locally prevents a busy IPC receiver from accumulating unbounded output.
+  let outstanding=0,creditPaused=false,servicePaused=false,paused=false,detached=false,exiting=false
+  function updateFlow(){
+    if(outstanding>=TERMINAL_HIGH)creditPaused=true
+    else if(outstanding<=TERMINAL_LOW)creditPaused=false
+    const shouldPause=!detached&&!exiting&&(creditPaused||servicePaused)
+    if(shouldPause!==paused){
+      paused=shouldPause
+      if(paused)term.pause()
+      else term.resume()
+    }
+  }
   term.onData((data: string) => {
-    if (!process.connected) return
-    const size = Buffer.byteLength(data)
-    pending += size
-    if (pending > 2_097_152) {
-      term.kill()
+    if(!process.connected||detached)return
+    if(outstanding+data.length>TERMINAL_HARD){
+      // A non-cooperative native producer exceeded the safety limit. Discard
+      // display output, not the user's process; keep the control channel alive.
+      detached=true
+      process.send!({type:'detached'},()=>{})
+      updateFlow()
       return
     }
-    process.send!({ type: 'data', data }, () => {
-      pending -= size
-    })
+    outstanding+=data.length
+    updateFlow()
+    process.send!({type:'data',data},()=>{})
   })
+  // node-pty may tear down a Unix output socket shortly after the process exits.
+  // If a paused process exits, allow its bounded final pipe contents to drain.
+  const tail=setInterval(()=>{
+    if(!paused||exiting)return
+    try{process.kill(term.pid,0)}catch(error){
+      if((error as NodeJS.ErrnoException).code==='ESRCH'){exiting=true;updateFlow()}
+    }
+  },25)
+  tail.unref()
   term.onExit(({exitCode}:{exitCode:number}) => {
+    clearInterval(tail)
     if(process.connected)process.send!({type:'exit',code:exitCode},()=>process.exit(exitCode===0?0:1))
     else process.exit(0)
   })
   let controls = Promise.resolve()
   process.on('message', (msg: Input) => {
-    if (msg.type === 'input') term.write(msg.data)
+    if(msg.type==='ack'){
+      if(Number.isSafeInteger(msg.count)&&msg.count>0&&msg.count<=outstanding){outstanding-=msg.count;updateFlow()}
+    } else if(msg.type==='pause'){servicePaused=true;updateFlow()}
+    else if(msg.type==='resume'){servicePaused=false;updateFlow()}
+    else if (msg.type === 'input') term.write(msg.data)
     else if (msg.type === 'resize') term.resize(msg.cols, msg.rows)
     else if (address) {
       controls = controls

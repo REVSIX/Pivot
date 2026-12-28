@@ -53,11 +53,12 @@ Client messages are JSON up to 32 KiB:
 | --- | --- | --- |
 | `input` | All | `data` |
 | `resize` | All | `cols`, `rows` |
+| `ack` | All | `count`: number of UTF-16 code units processed from text output |
 | `open`, `run-file`, `moved`, `theme` | Editor | `file`; none; `from`, `to`; `theme` or `palette` |
 | `task` | Terminal | `id` |
 | `stop-monitor` | Serial monitor | None |
 
-A service accepts 12 sessions. Close codes: 1000 for a clean exit, 1011 for a failure, 1008 at the session limit, 1003 for invalid JSON, and 1013 when output backs up.
+A service accepts 12 sessions. Close codes: 1000 for a clean exit, 1011 for a failure, 1008 at the session limit, and 1003 for invalid JSON. Output is flow-controlled: acknowledge text only after processing it (xterm uses the `write` callback). The service and PTY helper pause at 512 Ki code units and resume at 128 Ki. The 2 Mi hard buffer limit protects against a broken client or producer: the display detaches with a notice and output may be discarded, but the program is not killed; Ctrl+C and explicit terminal close remain available.
 
 ## Use from scripts and agents
 

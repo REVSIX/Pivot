@@ -12,8 +12,9 @@ import { telemetryEnv } from './telemetry.ts'
 import { platformioLaunch, platformioPath } from './platformio.ts'
 import { SerialLines, type SerialReading } from './serial-telemetry.ts'
 import { isPalette, isTheme, themes } from '../shared/theme.ts'
+import { TERMINAL_HIGH, TERMINAL_LOW, TERMINAL_HARD } from './terminal-flow.ts'
 
-type Output = { type: 'ready' } | {type:'exit';code:number} |
+type Output = { type: 'ready' } | {type:'exit';code:number} | {type:'detached'} |
   {type:'run-result';file?:string;error?:string} | { type: 'data' | 'error' | 'notice'; data: string }
 type Launch = { command: string; args: string[]; cwd: string; address?: string }
 function projectPython(cwd:string){
@@ -119,11 +120,25 @@ export function attachEditor(
       let cwd: string
       let chain = Promise.resolve()
       let monitorStop: NodeJS.Timeout | undefined
+      let unacked=0,paused=false,detached=false
       const errorText = (err: unknown) =>
         err instanceof Error ? err.message : 'Terminal request failed.'
       function notice(message: string) {
         if (ws.readyState === WebSocket.OPEN)
           ws.send(JSON.stringify({ notice: message }), { binary: true })
+      }
+      function credit(count:number){
+        if(count>0&&child?.connected)child.send({type:'ack',count},()=>{})
+      }
+      function resume(){
+        if(paused){paused=false;if(child?.connected)child.send({type:'resume'},()=>{})}
+      }
+      function detach(extra=0){
+        if(!detached){
+          detached=true
+          notice('Terminal display detached: output exceeded the hard buffer limit. The program continues; Ctrl+C or close the terminal to stop it.')
+        }
+        credit(unacked+extra);unacked=0;resume()
       }
       ws.on('error', () => ws.terminate())
       ws.on('close', () => {
@@ -204,6 +219,7 @@ export function attachEditor(
           if (ws.readyState !== WebSocket.OPEN) return
           if (msg.type === 'error') return ws.close(1011, msg.data.slice(0, 100))
           if (msg.type === 'notice') return notice(msg.data)
+          if (msg.type === 'detached') return detach()
           if (msg.type === 'run-result'){
             let result:{file?:string;error?:string}
             try{
@@ -228,9 +244,15 @@ export function attachEditor(
             return
           }
           if (msg.type === 'data') {
-            if (ws.bufferedAmount > 2_097_152)
-              return ws.close(1013, 'Terminal output exceeded client buffer.')
             lines?.push(msg.data)
+            const count=msg.data.length
+            if(detached){credit(count);return}
+            if(unacked+count>TERMINAL_HARD||ws.bufferedAmount>TERMINAL_HARD){detach(count);return}
+            unacked+=count
+            if(!paused&&unacked>=TERMINAL_HIGH){
+              paused=true
+              if(child?.connected)child.send({type:'pause'},()=>{})
+            }
             ws.send(msg.data)
           }
         })
@@ -256,7 +278,12 @@ export function attachEditor(
           ws.close(1003, 'Invalid terminal message.')
           return
         }
-        if (msg.type === 'stop-monitor' && monitoring) {
+        if(msg.type==='ack'){
+          // Never grant more credit than this client has actually received.
+          if(detached||!Number.isSafeInteger(msg.count)||msg.count<=0||msg.count>unacked)return
+          unacked-=msg.count;credit(msg.count)
+          if(unacked<=TERMINAL_LOW)resume()
+        } else if (msg.type === 'stop-monitor' && monitoring) {
           if (monitorStop) return
           child.send({ type: 'input', data: '\x03' })
           monitorStop = setTimeout(() => { if (child?.connected) child.disconnect() }, 2500)
