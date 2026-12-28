@@ -5,7 +5,7 @@
 | Command | Covers | In CI |
 | --- | --- | --- |
 | `npm run build` | Types for `client/`, `server/`, and TypeScript tests; the client bundle | Yes |
-| `npm test` | API restrictions, file and Git operations, telemetry, serial parsing, viewer geometry, the desktop service protocol | Yes |
+| `npm test` | API restrictions, file and Git operations, telemetry, serial parsing, viewer geometry, the desktop service protocol, Viam connections against a stand-in robot, and Viam's SDK against a local copy of its cloud calls | Yes |
 | `npm run test:sim` | Model limits, reference capture, plain Python runs | Yes |
 | `npm run test:mcap` | MCAP export and CSV conversion | Yes |
 | `npm run test:native` | A real Neovim save, live MuJoCo sessions, an embedded viewer, the Python SDK and `telem` | Yes |
@@ -56,7 +56,7 @@ To debug the desktop page, start the host with `WEBVIEW2_ADDITIONAL_BROWSER_ARGU
 
 1. Set the version in `package.json`, `package-lock.json`, `desktop/Pivot.cs`, and `desktop/app.manifest`. Add notes in `docs/releases/`.
 2. Run the **Windows release** workflow by hand to try the build.
-3. Merge, then push a tag that matches the version, such as `v0.5.0`.
+3. Merge, then push a tag that matches the version, such as `v0.6.0`.
 4. The workflow runs `npm test`, builds the MSI, installs the latest public version, and upgrades it. It checks that project files and settings remain and runs a MuJoCo step.
 5. It creates a draft release with the MSI and checksum.
 6. Run `node packaging/smoke.mjs <old Pivot.exe> <new Pivot.exe>` on a Windows desktop, then publish the draft.

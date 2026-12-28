@@ -98,7 +98,7 @@ Find the message or symptom, then try the steps in order. Restart Pivot after in
 
 ## Linux from source
 
-Pivot 0.5.0 has two known issues on Linux:
+Pivot 0.6.0 has two known issues on Linux:
 
 - **`telem: Permission denied`.** Use `python -m telem list` and so on, or run `chmod +x telemetry/bin/telem` once in your Pivot checkout.
 - **Joint readings are missing when a Python script drives the 3D view.** The robot moves, but the Joints list is empty and **Simulation capture** exports only timestamps. Use the `MuJoCo/joint/…` channels and a **CSV** or **MCAP** export of **Session telemetry** instead.

@@ -5,7 +5,10 @@ import { base, pythonPath } from '../scripts/runtime.mjs'
 import { Fault } from './workspace.ts'
 import type { SerialReading } from './serial-telemetry.ts'
 
-export interface Point {seq:number; name:string; t:number; value:number|null; unit:string; source?:'serial'}
+export interface Point {seq:number; name:string; t:number; value:number|null; unit:string; source?:LiveSource}
+/** Values that the service receives from a device. They use one arrival clock per project. */
+export type LiveSource='serial'|'viam'
+const PREFIX={serial:'Serial/',viam:'Viam/'}
 function mcap(samples:Point[]){
   const python=pythonPath()
   if(!python)throw new Fault('Configure the Pivot Python environment to export MCAP.',503)
@@ -33,6 +36,7 @@ function telemetryCsv(samples:Point[],units:boolean){
   return ['Timestamp,Key,Value',...samples.map(p=>[p.t,key(p.name),p.value??'null'].join(','))].join('\n')+'\n'
 }
 
+type LiveReading=Omit<SerialReading,'value'>&{value:number|null}
 const CAPACITY=8192
 const MAX_CHANNELS=128
 // Keep diagnostic history bounded independently of accepted channels.
@@ -40,8 +44,8 @@ const MAX_REJECTED_NAMES=128
 class Series {
   private ring=new Array<Point>(CAPACITY)
   private channels=new Map<string,Point>()
-  private serial=new Map<string,Point>()
-  private serialStart?:number
+  private live=new Map<string,Point>()
+  private liveStart?:number
   private rejectedNames=new Set<string>()
   private rejectedOverflow=false
   cursor=0
@@ -61,22 +65,22 @@ class Series {
     }
     return {cursor:this.cursor,count,rejected:[...rejected]}
   }
-  addSerial(readings:SerialReading[]){
+  addLive(source:LiveSource,readings:LiveReading[]){
     const now=performance.now()
-    const t=(now-(this.serialStart??=now))/1000
+    const t=(now-(this.liveStart??=now))/1000
     for(const {name,value,unit} of readings){
-      const previous=this.serial.get(name)
-      if(!previous&&this.serial.size>=512)continue
-      const point:Point={seq:++this.cursor,name:'Serial/'+name,value,unit:unit||previous?.unit||'',t,source:'serial'}
+      const key=PREFIX[source]+name,previous=this.live.get(key)
+      if(!previous&&this.live.size>=512)continue
+      const point:Point={seq:++this.cursor,name:key,value,unit:unit||previous?.unit||'',t,source}
       this.ring[(point.seq-1)%CAPACITY]=point
-      this.serial.set(name,point)
+      this.live.set(key,point)
     }
   }
   snapshot(after:number){
     const first=Math.max(1,this.cursor-CAPACITY+1)
     const samples:Point[]=[]
     for(let seq=Math.max(first,after+1);seq<=this.cursor;seq++)samples.push(this.ring[(seq-1)%CAPACITY])
-    return {samples,channels:[...this.channels.values(),...this.serial.values()],cursor:this.cursor,dropped:Math.max(0,first-1-after),rejected:[...this.rejectedNames],rejectedOverflow:this.rejectedOverflow,signalLimit:MAX_CHANNELS}
+    return {samples,channels:[...this.channels.values(),...this.live.values()],cursor:this.cursor,dropped:Math.max(0,first-1-after),rejected:[...this.rejectedNames],rejectedOverflow:this.rejectedOverflow,signalLimit:MAX_CHANNELS}
   }
 }
 function scope(value:unknown){
@@ -132,12 +136,12 @@ export function createTelemetry(){
   return {router,serialMonitor(folder: string, open: boolean){
     if(open)monitoredFolder=folder
     else if(monitoredFolder===folder)monitoredFolder=undefined
-  },ingestSerial(folder:string,readings:SerialReading[]){
+  },ingest(source:LiveSource,folder:string,readings:LiveReading[]){
     // Directory browsing also permits a few special dotfolders which have no telemetry scope.
     let key:string
     try { key=scope(folder) } catch { return }
     const series=scopes.get(key)??new Series()
-    series.addSerial(readings)
+    series.addLive(source,readings)
     remember(key,series)
   }}
 }

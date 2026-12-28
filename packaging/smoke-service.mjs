@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp } from 'node:fs/promises'
 import os from 'node:os'
@@ -58,6 +58,9 @@ try {
     await request('sim/' + opened.id + '/action', { action: 'close' })
     console.log('Live MuJoCo loaded and advanced with the installed Python environment.')
   }
+  execFileSync(path.join(install, 'node.exe'), ['server/integrations/viam-worker.ts', '--probe'],
+    { cwd: path.join(install, 'app'), timeout: 30000, windowsHide: true })
+  console.log('The installed Viam worker loaded its native WebRTC package.')
   service.stdin.write('stop\n')
   assert.equal(await Promise.race([exited.then(([code]) => code), wait(10000, null, { ref: false })]), 0)
   await assert.rejects(fetch(origin + '/api/session', { signal: AbortSignal.timeout(5000) }))

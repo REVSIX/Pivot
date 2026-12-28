@@ -40,6 +40,8 @@ npm run dev          # service and Vite with reload at http://127.0.0.1:4317
 | Telemetry storage and export | `server/telemetry.ts`; Python SDK in `telemetry/ide_telem.py` |
 | Telemetry plots | `client/src/debug.ts`, `plot.ts`; serial cards in `serial-dashboard.ts` |
 | PlatformIO and serial | `server/platformio.ts`, `server/serial-telemetry.ts`, `client/src/platformio.ts` |
+| Viam robots | `server/integrations/viam.ts` → `viam-connection.ts` → `viam-worker.ts`; `client/src/viam.ts` |
+| Another robotics tool | `server/integrations/index.ts` and [integrations](docs/architecture/integrations.md) |
 | Themes | `shared/theme.ts`, `client/src/appearance.ts`, `server/nvim-theme.ts` |
 | Tool discovery and environment variables | `scripts/runtime.mjs` |
 | Windows window, startup, shutdown | `desktop/Pivot.cs`, `desktop/service.ts` |
@@ -69,6 +71,7 @@ npm run dev          # service and Vite with reload at http://127.0.0.1:4317
 - `server/terminal.ts` is a separate process for each session, so closing a terminal releases its native handles.
 - `desktop/service.ts` waits for `start` on stdin. The host needs to put it in a Windows job object first.
 - `server/workspace.ts` hides most dotfiles and build folders from the API. That list is an allowlist, so a new tool's config folder needs an entry.
+- `server/integrations/viam-worker.ts` is a separate process because Viam's SDK can ignore its own timeout when the network drops. It must only read.
 - `passiveGit` turns off clean filters, because Git would otherwise run configured programs during a status refresh.
 - The MSI contains `client/src` because server files import types from it.
 

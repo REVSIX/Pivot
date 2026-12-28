@@ -9,13 +9,14 @@ Telemetry is a set of numbers recorded over time: a joint angle, a motor command
 | Simulation | `shoulder / position` | None |
 | Python scripts with a viewer | `MuJoCo/joint/shoulder/position` | None. Up to 48 per model. |
 | Your code | The name you give it, such as `tracking_error` | [One line of Python](#log-your-own-signals) |
+| A Viam robot | `Viam/arm/waist/position` | [Connect to it](viam.md) |
 | A serial device | `Serial/…`, in the **Serial** tab | [PlatformIO](hardware.md) |
 
 ## View signals
 
 Click the **Select channels** icon in the Telemetry panel and tick what you want to plot. Pivot remembers your choice for each project.
 
-When a simulation is loaded, only its joint signals are plotted at first. **Signals you log yourself stay hidden until you tick them.**
+When a simulation is loaded, only its joint signals are plotted at first. **Signals you log yourself stay hidden until you tick them.** While a [Viam robot](viam.md) is connected, only its joints are plotted at first.
 
 - **Telemetry** plots each signal. Click a joint plot to move the simulation to that moment.
 - **Variables** lists every signal's current value.
@@ -37,7 +38,7 @@ Call `ide_telem.flush()` before your script ends to make sure the last values ar
 - **Pass `timestamp=data.time` in a simulation**, so signals line up with simulated time. Without it, Pivot uses real time since the script started.
 - **Log at 20 to 100 samples per second**, not on every physics step. Pivot keeps the latest 8,192 samples across all signals, so logging too fast pushes out your history.
 - `log` never waits for Pivot, so it won't slow a control loop. If it falls behind, it drops samples. `ide_telem.stats()` tells you how many.
-- **Check for NaN first.** `log` raises `ValueError` for NaN, infinity, or `None`, which stops your script if you don't catch it.
+- **NaN and infinity become gaps** in the plot and don't stop your script.
 
 Pivot makes `ide_telem` available to anything started with **Run file**, a task, or a Pivot terminal. Outside Pivot, the import fails. To let a script run anywhere, make it optional:
 
