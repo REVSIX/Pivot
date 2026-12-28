@@ -55,7 +55,7 @@ print("Passive viewer script completed")
   const ws=new WebSocket(origin.replace('http:','ws:')+'/terminal?'+query,'pivot.'+token,{origin})
   t.after(()=>ws.terminate())
   let output=''
-  ws.on('message',(data,binary)=>{if(!binary)output+=data.toString()})
+  ws.on('message',(data,binary)=>{if(!binary){const text=data.toString();output+=text;ws.send(JSON.stringify({type:'ack',count:text.length}))}})
   const [code,reason]=await once(ws,'close')
   assert.equal(code,1000,reason.toString()+'\n'+output)
   const get=async suffix=>(await fetch(origin+'/api/'+suffix,{headers:{'X-Pivot-Token':token}})).json()

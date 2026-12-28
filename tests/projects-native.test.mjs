@@ -42,7 +42,7 @@ test(
       const capture = { output: '', ready: false, send: (msg) => ws.send(JSON.stringify(msg)) }
       ws.on('message', (data, binary) => {
         if (binary && data.toString() === 'ready') capture.ready = true
-        else capture.output += data.toString()
+        else {capture.output += data.toString();if(!binary)capture.send({type:'ack',count:data.toString().length})}
       })
       await until(() => capture.ready)
       return capture
