@@ -152,6 +152,7 @@ test('telemetry access reaches its own project and nothing else', async (t) => {
   const run = '00000000-0000-4000-8000-000000000001'
   const a = wb.access.producer('pendulum'), b = wb.access.producer('pendulum')
   const embedded = wb.access.producer('pendulum', run)
+  const controller = wb.access.producer('pendulum', undefined, false)
   const call = async (token: string, method: string, route: string, body?: object) => {
     const response = await fetch(origin + '/api/' + route, {
       method, headers: { 'X-Pivot-Token': token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
@@ -204,6 +205,10 @@ test('telemetry access reaches its own project and nothing else', async (t) => {
   assert.equal((await call(token, 'GET', 'sim/' + id)).data.state, 'playing')
   assert.equal((await open(embedded.token, { run: run.replace('1', '2') })).status, 403)
   const started = (await open(embedded.token, { run })).data
+  assert.equal((await call(controller.token, 'POST', 'telemetry', batch('pendulum'))).status, 200)
+  assert.equal((await open(controller.token)).status, 403, 'controller cannot replace an embedded viewer')
+  assert.equal((await open(controller.token, { run })).status, 403)
+  controller.revoke()
   assert.equal((await call(token, 'GET', 'sim/active?folder=pendulum&run=' + run)).data.id, started.id)
   assert.equal((await call(a.token, 'POST', 'sim/external/frame', message)).status, 410)
 
@@ -217,13 +222,13 @@ test('a terminal program gets telemetry access that ends with its terminal', { t
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'pivot-access-')))
   await writeFile(path.join(root, 'probe.mjs'), `
 import { writeFileSync, renameSync } from 'node:fs'
-writeFileSync('env.tmp', JSON.stringify(process.env))
+writeFileSync('env.tmp', JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([name])=>name.startsWith('PIVOT_')))))
 renameSync('env.tmp', 'env.json')
 setInterval(() => {}, 1000)
 `)
   const wb = await createWorkbench({ root })
   const { origin, token } = await openWorkbench(wb)
-  const ws = new WebSocket(origin.replace('http:', 'ws:') + '/terminal?folder=.&runFile=probe.mjs', 'pivot.' + token, { origin })
+  const ws = new WebSocket(origin.replace('http:', 'ws:') + '/terminal?folder=.&runFile=probe.mjs&controller=1', 'pivot.' + token, { origin })
   t.after(async () => {
     ws.terminate()
     await wb.close()
@@ -238,6 +243,8 @@ setInterval(() => {}, 1000)
   assert.ok(text, 'the program did not start')
   assert.ok(!text.includes(token), 'a program must not receive workspace access')
   const producer = JSON.parse(text).PIVOT_TELEMETRY_TOKEN
+  assert.equal(JSON.parse(text).PIVOT_EMBEDDED_RUN, undefined)
+  assert.equal(wb.access.find(producer)?.viewer, false, 'controller launch must not get viewer authority')
   const status = async (route: string) =>
     (await fetch(origin + '/api/' + route, { headers: { 'X-Pivot-Token': producer } })).status
   assert.equal(await status('telemetry'), 200)
