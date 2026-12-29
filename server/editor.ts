@@ -32,7 +32,7 @@ function fileRunner(cwd:string,file:string,embeddedArgs?:string[]):Launch {
   }
   let command:string|undefined,args:string[]=[]
   switch(extension){
-    case '.py': command=pythonPath()||executable('python3')||projectPython(cwd);args=['-u'];break
+    case '.py': command=projectPython(cwd)||pythonPath()||executable('python3');args=['-u'];break
     case '.js': case '.mjs': command=process.execPath;break
     case '.sh': command=executable('bash');break
     case '.ps1': command=executable('pwsh')||executable('powershell');args=['-NoProfile','-File'];break
@@ -157,7 +157,10 @@ export function attachEditor(
         const wsl = mode === 'wsl'
         const target = file && editor ? await inside(cwd, file, 'file') : cwd
         const runFile = !editor && url.searchParams.get('runFile')
-        const embedded = !editor && (url.searchParams.get('embedded')
+        const controller = !editor && url.searchParams.get('controller') === '1'
+        if(controller&&(!runFile||wsl||url.searchParams.has('embedded')||url.searchParams.has('args')))
+          throw new Error('A controller requires a file and cannot launch an embedded viewer.')
+        const embedded = !editor && !controller && (url.searchParams.get('embedded')
           || (runFile && /\.py$/i.test(runFile) ? randomUUID() : undefined))
         let args:string[]|undefined
         if(embedded){
@@ -187,7 +190,7 @@ export function attachEditor(
         if (ws.readyState !== WebSocket.OPEN) return
         if (managed && platformBusy) throw new Error('A PlatformIO terminal is active. Wait for it or disconnect the monitor.')
         if (!wsl) {
-          producer = access.producer(folder, embedded || undefined)
+          producer = access.producer(folder, embedded || undefined, !controller)
           const instrumentation = telemetryEnv(folder, host(), producer.token,embedded?spec.command:undefined)
           const paths = [
             ...instrumentation.PATH.split(path.delimiter),
