@@ -27,7 +27,7 @@ Fitted for each joint: position offset, stiffness (`kp`), damping, friction loss
 2. Set integral gain I to 0. With I on, static sag no longer measures stiffness.
 3. Compare the fingerprint with the experiment file. Stop if they differ.
 4. Rehearse the whole command file in MuJoCo with the payload. Check joint margin, tip speed, table clearance and gravity load.
-5. Show the operator the rehearsal and the limits. Require one explicit approval for each run. Pivot never starts the next run by itself.
+5. Show the operator the rehearsal, the full list of runs, the total time, and the limits. One check starts the session, and Pivot doesn't ask again between runs. The session ends after an abort or a Stop, and before any run that needs a different payload, because someone has to reach into the arm's space. Continuing needs a new check.
 6. Bench-test the abort at a low pose: pull the USB cable, press Stop, and confirm what the arm really does. We assume there is no watchdog in the servo until this test shows otherwise.
 
 ## Limits
@@ -43,7 +43,7 @@ Fitted for each joint: position offset, stiffness (`kp`), damping, friction loss
 
 ## Abort
 
-Abort when: tracking error is over 10° for 0.2 s; temperature reaches 55 °C; current is over 1 A for 0.5 s; voltage leaves 11.4 to 12.6 V; any servo status flag is set; 3 reads are missed; or state is older than 100 ms.
+Abort when: tracking error is over 10° for 0.2 s; temperature reaches 55 °C; current is over 1 A for 0.5 s; voltage leaves 11.4 to 12.6 V; any servo status flag is set; 3 reads are missed; state is older than 100 ms; the operator presses Stop; or Pivot's window closes or stops answering.
 
 Sequence: hold the last position, lower slowly to the rest pose, then torque off. Torque off while raised lets the arm fall. If communication is lost, software cannot do this, so the operator supports the arm and cuts power.
 
