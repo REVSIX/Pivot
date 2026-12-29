@@ -32,7 +32,7 @@ Find the message or symptom, then try the steps in order. Restart Pivot after in
 
 **My script runs, but the 3D view doesn't move.** The script must call `mujoco.viewer.launch_passive()` and then `viewer.sync()` in its loop, and you must start it with **Run file**. The sample `controller.py` does neither, so it only produces plots.
 
-**The 3D view runs, but I can't see the robot.** Scroll to zoom out, or click **Reset camera**. If it's still missing, call `mujoco.mj_forward(model, data)` before `launch_passive`. [Why](guides/simulation.md#run-your-own-python-script)
+**The 3D view runs, but I can't see the robot.** Scroll to zoom out, or click **Reset camera**.
 
 **My script ends early without an error.** If it goes more than 30 seconds without calling `viewer.sync()`, Pivot closes the viewer and `is_running()` returns `False`. Call `sync()` more often, or run long training from a terminal.
 

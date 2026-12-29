@@ -219,6 +219,49 @@ test('external viewer silence is stale, not stopped, and heartbeat delivers Stop
   assert.equal((await call('sim/external/heartbeat',{id,epoch:0})).stop,true)
 })
 
+test('a passive viewer shows the starting pose without mj_forward and leaves the script data alone',async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),'pivot-first-pose-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const python=pythonPath()
+  assert.ok(python)
+  const frames=[]
+  for(const forward of [true,false]){
+    const run=randomUUID()
+    const {call,env}=await service(t,undefined,{run})
+    const script=path.join(dir,forward?'forward.py':'plain.py')
+    await writeFile(script,`
+import mujoco
+import mujoco.viewer
+import numpy as np
+model=mujoco.MjModel.from_xml_string("""<mujoco><worldbody>
+ <body name="arm" pos="0 0 2"><joint/><geom size=".1" pos=".3 0 0"/><site name="tip" pos=".3 0 0"/></body>
+ <body name="target" mocap="true" pos="1 0 0"><geom size=".1"/></body>
+</worldbody></mujoco>""")
+data=mujoco.MjData(model)
+data.qpos[0]=.5
+data.mocap_pos[0]=[0,3,1]
+${forward?'mujoco.mj_forward(model,data)':''}
+names=[name for name in dir(data) if isinstance(getattr(data,name),np.ndarray)]
+before={name:getattr(data,name).copy() for name in names}
+with mujoco.viewer.launch_passive(model,data) as viewer:
+    viewer.sync()
+for name in names:
+    assert np.array_equal(before[name],getattr(data,name),equal_nan=True), name+" changed"
+`)
+    await exec(python,[path.join(base,'telemetry/run_python.py'),script],{env:{...env,PIVOT_EMBEDDED_RUN:run},cwd:dir})
+    const {capture}=await call('sim/active?folder=pendulum&run='+run)
+    assert.equal(capture.frames.length,2)
+    frames.push(capture.frames)
+  }
+  const [forward,plain]=frames
+  assert.deepEqual(forward[0].xyz[0],[0,0,2])
+  assert.deepEqual(forward[0].xyz[1],[0,3,1])
+  for(const frame of plain){
+    assert.deepEqual(frame.xyz,forward[0].xyz)
+    assert.deepEqual(frame.quat,forward[0].quat)
+  }
+})
+
 const longViewerTest=process.env.PIVOT_LONG_VIEWER_TEST==='1'
 for(const embedded of [false,true])test((embedded?'embedded':'terminal')+' viewer survives a stalled service and slow sync; Stop reaches the loop',{timeout:longViewerTest?70000:20000},async t=>{
   const slowSeconds=longViewerTest?45:1.6
