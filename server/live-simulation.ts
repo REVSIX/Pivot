@@ -125,6 +125,7 @@ export function liveSimulationRoutes(root:string,host:()=>string,access:Access,t
     speed:1,...s.buffer.snapshot(after)})
   router.post('/sim/external',async(req,res)=>{
     const owner=res.locals.grant as Grant
+    if(owner.viewer===false)throw new Fault('Controller runs cannot open the embedded viewer.',403)
     const folder=req.body?.folder;ownProject(owner,folder);await inside(root,folder,'directory')
     const capture=req.body?.capture as Capture
     if(!capture||!Array.isArray(capture.frames)||!Array.isArray(capture.nodes)||!Array.isArray(capture.geoms))throw new Fault('Invalid Python simulation state.')
