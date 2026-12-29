@@ -1,13 +1,13 @@
 # Roadmap
 
-**Updated December 28, 2026.** This covers the releases after 0.5.0. Dates are targets. Issues with open questions are labelled [`awaiting feedback`](https://github.com/REVSIX/Pivot/labels/awaiting%20feedback) until the maintainer answers them. For what works today, see [feature status](reference/feature-status.md).
+**Updated December 29, 2026.** Pivot 0.6.0 is out. This covers what comes next. Dates are targets. Issues with open questions are labelled [`awaiting feedback`](https://github.com/REVSIX/Pivot/labels/awaiting%20feedback) until the maintainer answers them. For what works today, see [feature status](reference/feature-status.md).
 
 ## At a glance
 
 | Release | You will be able to | Target |
 | --- | --- | --- |
-| [0.5.1 Protect your work](#051-protect-your-work) | Trust Pivot with unsaved files, long runs, and your data | With 0.6.0, and patches after it |
-| [0.6.0 Live Viam robots](#060-live-viam-robots) | Connect to a Viam robot and plot its joints | December 28 |
+| [0.6.0 Live Viam robots](#060-live-viam-robots) | Connect to a Viam robot and plot its joints | **Released December 29** |
+| [0.6.x Protect your work](#06x-protect-your-work) | Trust Pivot with unsaved files and your data | Patches, as fixes are ready |
 | [0.6.1 Shared runs and robot installation](#061-shared-runs-and-robot-installation) | Keep runs apart, and install your code on a Viam robot | January 3 |
 | [0.7.0 FRC in simulation](#070-frc-in-simulation) | Simulate a WPILib project with live AdvantageScope | January 9 |
 | [0.7.1 Viam in 3D](#071-viam-in-3d) | See the arm move in 3D, and run a script against it | January 14 |
@@ -22,14 +22,14 @@ Dates assume that at least two people or agents work at the same time, and that 
 
 ## What to do first
 
-1. **Ship 0.6.0** with read-only Viam data and a small registry.
-2. **Format the code once** ([code formatting #43](https://github.com/REVSIX/Pivot/issues/43)), right after the release and before the next large change.
+1. **Format the code once** ([code formatting #43](https://github.com/REVSIX/Pivot/issues/43)). No pull request was open when this was written, so now is the cheapest moment.
+2. **Warn before closing Pivot with unsaved LazyVim edits** ([unsaved LazyVim check #25](https://github.com/REVSIX/Pivot/issues/25)). It is the most serious known fault in 0.6.0.
 3. **Then run two tracks at the same time:**
    - **Shared services:** [Separate runs #47](https://github.com/REVSIX/Pivot/issues/47), then [run service #48](https://github.com/REVSIX/Pivot/issues/48), with the rest of the [integration registry #50](https://github.com/REVSIX/Pivot/issues/50) beside them, by about January 3. FRC needs all three.
    - **Robot installation:** [Stop trial #70](https://github.com/REVSIX/Pivot/issues/70), which needs a person beside the arm, then [Viam installation #100](https://github.com/REVSIX/Pivot/issues/100). It joins the first track at the end, because the confirmation comes from [run service #48](https://github.com/REVSIX/Pivot/issues/48).
 4. **Before January 1,** run the AdvantageScope and robot simulation trial on Windows ([FRC trial #55](https://github.com/REVSIX/Pivot/issues/55)), and open up project files ([project file rules #49](https://github.com/REVSIX/Pivot/issues/49)).
 5. **January 1 to 9, the FRC sprint.** The day-by-day plan is in [FRC #46](https://github.com/REVSIX/Pivot/issues/46).
-6. **Fix the remaining bugs alongside,** [Unsaved LazyVim check #25](https://github.com/REVSIX/Pivot/issues/25) and [limited client access #27](https://github.com/REVSIX/Pivot/issues/27) first.
+6. **Fix the remaining bugs alongside.**
 
 If the FRC sprint is at risk, postpone [syntax colors #61](https://github.com/REVSIX/Pivot/issues/61), then [NetworkTables #58](https://github.com/REVSIX/Pivot/issues/58), and pause Viam work. The season's start can't move.
 
@@ -37,13 +37,11 @@ If the FRC sprint is at risk, postpone [syntax colors #61](https://github.com/RE
 
 ```mermaid
 flowchart LR
-  B["Bug fixes"] --> F1["Separate runs"] --> F2["Run service"]
+  F1["Separate runs"] --> F2["Run service"]
   F5["Integration registry"] --> V["Live Viam data"] --> I["Viam installation"]
   F2 --> I
   F2 --> R["FRC"]
   F5 --> R
-  B3["Limited access"] --> K["Saved keys"]
-  B3 --> A2
   F2 --> M["Larger models<br/>and meshes"]
   F1 --> T2["Saved runs"] --> T3["Tests and comparison"]
   F5 --> PL["Plugin system"]
@@ -74,78 +72,52 @@ A first-party registry comes before the integrations, not after them. Wiring WPI
 
 ---
 
-## 0.5.1 Protect your work
+## 0.6.0 Live Viam robots
 
-[Milestone](https://github.com/REVSIX/Pivot/milestone/1) · target December 30
+**Released December 29.** [Release notes](releases/v0.6.0.md) · [Viam guide](guides/viam.md)
 
-**0.6.0 now ships first.** Fixes that are already on `main` ship with it. The rest of this milestone follows as patches.
+**What shipped.** A read-only connection to a Viam robot: paste a key or set it in environment variables, choose a robot, and see its joints, gripper opening, and logs in Debug. It also has the first part of the [integration registry #50](https://github.com/REVSIX/Pivot/issues/50), and eight fixes.
+
+**What was tested.** The maintainer's laptop test covered live telemetry, recovery after a network drop, and the key from environment variables. The [Viam SDK trial #63](https://github.com/REVSIX/Pivot/issues/63) ran for 30 minutes against a simulated xArm6.
+
+**What moved**
+- To [0.6.1](#061-shared-runs-and-robot-installation): [separate runs #47](https://github.com/REVSIX/Pivot/issues/47), [run service #48](https://github.com/REVSIX/Pivot/issues/48), and the rest of the registry (project detection, setup checks, and `pivot.json`).
+- To [0.7.1](#071-viam-in-3d): reconnecting at startup, a warning about what a key can change, saved robot profiles ([Viam setup #65](https://github.com/REVSIX/Pivot/issues/65)), a component filter for logs ([live Viam signals #66](https://github.com/REVSIX/Pivot/issues/66)), and [keychain #64](https://github.com/REVSIX/Pivot/issues/64).
+
+**Viam has no way to simply copy a script to a robot,** and no documented way to embed its 3D view. Installing code follows in 0.6.1, and Pivot draws the arm itself in 0.7.1.
+
+## 0.6.x Protect your work
+
+[Milestone](https://github.com/REVSIX/Pivot/milestone/1)
+
+This was planned as 0.5.1. Eight fixes shipped in 0.6.0 instead: [terminal flow control #26](https://github.com/REVSIX/Pivot/issues/26), [limited client access #27](https://github.com/REVSIX/Pivot/issues/27), [safe telemetry logging #29](https://github.com/REVSIX/Pivot/issues/29), [viewer contact #30](https://github.com/REVSIX/Pivot/issues/30), [reset fix #31](https://github.com/REVSIX/Pivot/issues/31), [signal limit fix #32](https://github.com/REVSIX/Pivot/issues/32), [AdvantageScope export #37](https://github.com/REVSIX/Pivot/issues/37), and [example controller #39](https://github.com/REVSIX/Pivot/issues/39). The rest ship as patches.
 
 **Theme and why it matters.** An audit found faults that lose edits, stop programs, or show wrong data. New integrations would build on them.
 
 **User-facing outcomes**
 - Pivot asks before it discards LazyVim edits.
-- Long programs and viewer scripts survive a busy window.
-- Telemetry never stops a controller, and exports open correctly in AdvantageScope.
+- Pivot reports its own errors and mistakes in task files.
+- Running from source works on Linux and macOS.
 - The user guide works offline.
 
 **Architectural dependencies.** None.
 
-**MVP scope.** All 16 fixes in the milestone, tests on Linux and in a browser ([Linux tests #41](https://github.com/REVSIX/Pivot/issues/41), [browser tests #42](https://github.com/REVSIX/Pivot/issues/42)), one formatting pass ([code formatting #43](https://github.com/REVSIX/Pivot/issues/43)), and startup without network requests ([offline themes #44](https://github.com/REVSIX/Pivot/issues/44)). Must ship: [unsaved LazyVim check #25](https://github.com/REVSIX/Pivot/issues/25), [terminal flow control #26](https://github.com/REVSIX/Pivot/issues/26), [limited client access #27](https://github.com/REVSIX/Pivot/issues/27), [safe telemetry logging #29](https://github.com/REVSIX/Pivot/issues/29), [viewer contact #30](https://github.com/REVSIX/Pivot/issues/30). The rest can move to a later patch.
+**MVP scope.** The eight fixes that are left, tests on Linux and in a browser ([Linux tests #41](https://github.com/REVSIX/Pivot/issues/41), [browser tests #42](https://github.com/REVSIX/Pivot/issues/42)), one formatting pass ([code formatting #43](https://github.com/REVSIX/Pivot/issues/43)), and startup without network requests ([offline themes #44](https://github.com/REVSIX/Pivot/issues/44)). [Unsaved LazyVim check #25](https://github.com/REVSIX/Pivot/issues/25) comes first.
 
 **Deferred.** New features, and splitting large client files.
 
 **Exit criteria**
-- Every must-ship fix has a test that fails without it.
+- Every fix has a test that fails without it.
 - All suites pass on Windows and Linux on the release commit.
 - No code change is still open that conflicts with the formatting commit.
 
-**Example project.** `examples/pendulum/`, with its three teaching mistakes corrected ([example controller #39](https://github.com/REVSIX/Pivot/issues/39)).
+**Example project.** `examples/pendulum/`.
 
-**Testing.** Add the Linux job and four browser tests. Upgrade from 0.5.0 with a changed project and settings.
+**Testing.** Add the Linux job and four browser tests. Upgrade from 0.6.0 with a changed project and settings.
 
 **Documentation.** Remove each fixed known issue from troubleshooting and feature status.
 
-**Risks and open questions.** Limited access ([limited client access #27](https://github.com/REVSIX/Pivot/issues/27)) touches startup, reload, and every client. Give it to someone who can test the installed Windows app.
-
-## 0.6.0 Live Viam robots
-
-[Milestone](https://github.com/REVSIX/Pivot/milestone/2) · target December 28 · tracking issue [Viam #62](https://github.com/REVSIX/Pivot/issues/62)
-
-**This is the proposed scope for tonight.** It is smaller than the first plan, so that the release can ship on time.
-
-**Theme and why it matters.** This is Pivot's first live view of a robot. It also adds the registry that every later integration uses.
-
-**User-facing outcomes**
-- Paste a key, choose a robot, and see its joints and logs in Debug.
-- See whether the robot is real or simulated, and how old the data is.
-- Get the bug fixes merged since 0.5.0.
-
-**Architectural dependencies.** None beyond the fixes on `main`. The registry accepts read-only operations until [run service #48](https://github.com/REVSIX/Pivot/issues/48) exists.
-
-**MVP scope.** [Viam setup #65](https://github.com/REVSIX/Pivot/issues/65), [live Viam signals #66](https://github.com/REVSIX/Pivot/issues/66), and the first part of the [integration registry #50](https://github.com/REVSIX/Pivot/issues/50): list, status, and read-only operations, with Viam as the only entry. The user pastes the key each time, and Pivot keeps it in memory.
-
-**Deferred to [0.6.1](#061-shared-runs-and-robot-installation).** [Separate runs #47](https://github.com/REVSIX/Pivot/issues/47), [run service #48](https://github.com/REVSIX/Pivot/issues/48), the rest of the registry (project detection, setup checks, and `pivot.json`), stopping the robot, and installing code on it.
-
-**Deferred to [0.7.1](#071-viam-in-3d).** The robot's pose in 3D, camera images, running scripts, and saved keys, which wait for [limited client access #27](https://github.com/REVSIX/Pivot/issues/27).
-
-**Deferred further.** Motion planning screens and video. **Viam has no way to simply copy a script to a robot,** and no documented way to embed its 3D view, so Pivot draws the arm itself.
-
-**Exit criteria**
-- A new user reaches a connected simulated SO101 in under five minutes.
-- A lost network shows stale data within 2 seconds and recovers without user action.
-- The key is never written to disk, and never appears in a response, log, or export.
-- Viewing sends no movement command.
-- A crash in the Viam worker doesn't stop Pivot.
-
-**Example project.** `examples/viam-so101/`, with Viam's public SO101 module and its simulated arm.
-
-**Testing.** A fake robot that delays, fails, and reconnects. A manual run on a simulated arm.
-
-**Documentation.** A guide for Viam.
-
-**Risks and open questions**
-- The [Viam SDK trial #63](https://github.com/REVSIX/Pivot/issues/63) read a simulated xArm6 for 30 minutes on Windows without a failure. A network loss crashed the direct version, so the SDK runs in a separate worker process. Timing of the recovery, the installed app, and a real robot are still to be checked.
-- Runs aren't separate yet, so live robot data can't be saved or compared.
+**Risks and open questions.** These fixes compete with the FRC sprint for time. Ship them one at a time, and don't hold a patch back for the rest.
 
 ## 0.6.1 Shared runs and robot installation
 
@@ -160,7 +132,7 @@ A first-party registry comes before the integrations, not after them. Wiring WPI
 - See the exact change to the robot's configuration, confirm once, and install a Viam module.
 - Watch whether it is healthy, and restore the earlier configuration.
 
-**Architectural dependencies.** [Viam setup #65](https://github.com/REVSIX/Pivot/issues/65), [live Viam signals #66](https://github.com/REVSIX/Pivot/issues/66), and the first part of the registry from 0.6.0.
+**Architectural dependencies.** The Viam connection and the first part of the registry, both in 0.6.0.
 
 **MVP scope.** [Separate runs #47](https://github.com/REVSIX/Pivot/issues/47), [run service #48](https://github.com/REVSIX/Pivot/issues/48), and the rest of the [integration registry #50](https://github.com/REVSIX/Pivot/issues/50) must ship by January 3. [Stop trial #70](https://github.com/REVSIX/Pivot/issues/70) and [Viam installation #100](https://github.com/REVSIX/Pivot/issues/100) ship with them if they are ready.
 
@@ -229,11 +201,11 @@ A first-party registry comes before the integrations, not after them. Wiring WPI
 - Open published robot models with meshes, such as the SO101.
 - Run a Viam script from this computer, with a visible Stop button.
 - See camera images from the robot.
-- Save a Viam key in the system keychain.
+- Save a Viam key in the system keychain, and reconnect at startup.
 
-**Architectural dependencies.** [Viam setup #65](https://github.com/REVSIX/Pivot/issues/65) and [live Viam signals #66](https://github.com/REVSIX/Pivot/issues/66) from 0.6.0, [Stop trial #70](https://github.com/REVSIX/Pivot/issues/70) from 0.6.1, and [embedded viewers #53](https://github.com/REVSIX/Pivot/issues/53) from 0.7.0. Saved keys need [limited client access #27](https://github.com/REVSIX/Pivot/issues/27).
+**Architectural dependencies.** The Viam connection from 0.6.0, [Stop trial #70](https://github.com/REVSIX/Pivot/issues/70) and [separate runs #47](https://github.com/REVSIX/Pivot/issues/47) from 0.6.1, and [embedded viewers #53](https://github.com/REVSIX/Pivot/issues/53) from 0.7.0.
 
-**MVP scope.** [Larger models #71](https://github.com/REVSIX/Pivot/issues/71), [meshes #72](https://github.com/REVSIX/Pivot/issues/72), and [Viam 3D pose #67](https://github.com/REVSIX/Pivot/issues/67). Then [keychain #64](https://github.com/REVSIX/Pivot/issues/64), [Viam scripts #69](https://github.com/REVSIX/Pivot/issues/69), and [Viam cameras #68](https://github.com/REVSIX/Pivot/issues/68).
+**MVP scope.** [Larger models #71](https://github.com/REVSIX/Pivot/issues/71), [meshes #72](https://github.com/REVSIX/Pivot/issues/72), and [Viam 3D pose #67](https://github.com/REVSIX/Pivot/issues/67). Then what is left of [Viam setup #65](https://github.com/REVSIX/Pivot/issues/65) and [live Viam signals #66](https://github.com/REVSIX/Pivot/issues/66), [keychain #64](https://github.com/REVSIX/Pivot/issues/64), [Viam scripts #69](https://github.com/REVSIX/Pivot/issues/69), and [Viam cameras #68](https://github.com/REVSIX/Pivot/issues/68).
 
 **Deferred.** Editing scenes.
 
