@@ -14,20 +14,16 @@
 | AdvantageScope | BSD-style three-clause terms with named non-endorsement provisions | Interoperates through its documented numeric CSV Table import. This project ships its own exporter. [License text](https://github.com/Mechanical-Advantage/AdvantageScope/blob/main/LICENSE) · [CSV import](https://docs.advantagescope.org/getting-started/manage-files/) · [Decoder exercised](https://github.com/Mechanical-Advantage/AdvantageScope/blob/92c47d944ce06a94002de715b5daa954490c2f2d/src/hub/dataSources/csv/CSVDecoder.ts) |
 | Spotify | Hosted service and platform terms | Official embed, fetched on user action. Spotify determines available playback for the listener. [Embedding](https://developer.spotify.com/documentation/embeds/tutorials/creating-an-embed) · [Developer terms](https://developer.spotify.com/terms) |
 | MCAP | MIT Python library | Optional terminal converter uses the indexed writer and reader, with JSON Schema and simulation-relative nanoseconds. [Repository](https://github.com/foxglove/mcap) · [Writer API](https://mcap.dev/docs/python/mcap-apidoc/mcap.writer) |
+| Viam TypeScript SDK | Apache-2.0 | Reads robots in a separate worker process. [Repository](https://github.com/viamrobotics/viam-typescript-sdk) |
+| Connect for Node.js | Apache-2.0 | gRPC transport for the Viam SDK. Version 1, because Viam documents that version 2 hangs. [Repository](https://github.com/connectrpc/connect-es) |
+| node-datachannel | MPL-2.0 | Native WebRTC for the Viam SDK, unmodified. [Source for the bundled version](https://github.com/murat-dogan/node-datachannel/tree/v0.33.7) |
 | IBM Plex Mono and Instrument Sans | SIL Open Font License 1.1 | Two self-hosted Latin font faces. Their original notices accompany the build. [IBM Plex](https://github.com/IBM/plex) · [Instrument Sans](https://github.com/Instrument/instrument-sans) |
 
 Express, Vite, Tailwind CSS, TypeScript, and ws are installed through npm. The lockfile records exact package versions and integrity hashes. Runtime dependencies and plugins retain the license files from their respective packages. Source distributions include the notices for browser assets in `client/public/licenses`.
 
 Pivot uses the MPL-2.0 Mediabunny library for MP4 encoding and the MIT-licensed gifenc library for GIF encoding. [Mediabunny source for the bundled version](https://github.com/Vanilagy/mediabunny/tree/v1.66.2) · [gifenc source](https://github.com/mattdesl/gifenc)
 
-## Opt-in Viam SDK trial (#63, not a released integration)
-
-- [Viam TypeScript SDK](https://ts.viam.dev/) 0.81.1 — Apache-2.0.
-- [Connect Node](https://www.npmjs.com/package/@connectrpc/connect-node) 1.7.0 — Apache-2.0.
-- [node-datachannel](https://www.npmjs.com/package/node-datachannel) 0.33.7 — MPL-2.0; native WebRTC bindings.
-
-These packages are installed only for the trial and its opt-in MSI. Review the resolved
-lockfile, platform binary and transitive license notices before publishing any installer.
+The opt-in SDK trial in `scripts/viam-trial` uses the same Viam packages and versions.
 
 ## University theme marks
 

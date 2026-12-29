@@ -1,6 +1,6 @@
 # Pivot documentation
 
-These pages describe Pivot 0.5.0. New here? Read the three **Start here** pages in order. After that, use whichever guide matches what you're doing.
+These pages describe Pivot 0.6.0. New here? Read the three **Start here** pages in order. After that, use whichever guide matches what you're doing.
 
 ## Start here
 
@@ -20,6 +20,7 @@ Then try the tutorial: [Write your first controller](tutorials/first-controller.
 | [Simulation](guides/simulation.md) | Running models and Python scripts, replay, clips |
 | [Telemetry](guides/telemetry.md) | Plotting, logging your own signals, exporting |
 | [PlatformIO and serial devices](guides/hardware.md) | Building firmware, uploading, live serial plots |
+| [Viam robots](guides/viam.md) | Live joints and logs from a Viam robot |
 | [Git](guides/git.md) | Diffs, commits, branches, remotes |
 | [Appearance and extras](guides/appearance.md) | Themes, backgrounds, focus timer |
 

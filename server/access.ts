@@ -50,6 +50,9 @@ const ROUTES: [method: string, path: string, scopes: Scope[]][] = [
   ['GET', '/sim/active', WORKSPACE],
   ['GET', '/sim/:id', WORKSPACE],
   ['POST', '/sim/:id/action', WORKSPACE],
+  ['GET', '/integrations', WORKSPACE],
+  ['GET', '/integrations/:id', WORKSPACE],
+  ['POST', '/integrations/:id/run', WORKSPACE],
 ]
 const policy = ROUTES.map(([method, route, scopes]) => ({
   method,

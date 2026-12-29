@@ -1,6 +1,6 @@
 # API reference
 
-This API is internal to Pivot 0.5.0. It has no version and can change in any release. There is no MCP server yet.
+This API is internal to Pivot 0.6.0. It has no version and can change in any release. There is no MCP server yet.
 
 ## Access
 
@@ -35,6 +35,9 @@ Paths use `/` and are relative. `folder` is relative to the workspace root, and 
 | `POST /api/sim/:id/action` | `play`, `pause`, `step`, `reset`, `speed`, `stop`, `close` | Controls the run. `stop` applies only to external viewers |
 | `GET /api/sim/active?folder&run` | Find an external viewer session | Read |
 | `POST /api/sim/external`, `/external/frame`, `/external/heartbeat`, `/external/close` | Used by the Python viewer adapters. `telemetry` only. Returns 409 while another model or viewer is live | Changes memory |
+| `GET /api/integrations` | Name and state of each integration | Read |
+| `GET /api/integrations/viam?after` | Connection, components, and robot log lines after a cursor | Read. Keeps the connection open: it ends after two minutes without this request |
+| `POST /api/integrations/viam/run` | `{ operation, input }` with `machines`, `connect`, `disconnect`, or `forget` | Reads from the robot, uses the network |
 | `POST /api/run` | Older eight-second batch run | Starts a worker |
 | `GET /api/themes/monkeytype` | Theme catalog | Uses the network |
 

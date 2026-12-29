@@ -12,8 +12,10 @@ import { platformioRoutes } from './platformio.ts'
 import { liveSimulationRoutes } from './live-simulation.ts'
 import { monkeytypeThemes } from './monkeytype.ts'
 import { createAccess, routeScopes } from './access.ts'
+import { createIntegrations } from './integrations/index.ts'
+import { createViam, type ViamOptions } from './integrations/viam.ts'
 
-export async function createWorkbench(options: { root: string; dev?: boolean; launchMs?: number }) {
+export async function createWorkbench(options: { root: string; dev?: boolean; launchMs?: number; viam?: Partial<ViamOptions> }) {
   const root = await realpath(options.root)
   if (!(await stat(root)).isDirectory()) throw new Error('Workspace root must be a folder.')
   const app = express()
@@ -21,7 +23,10 @@ export async function createWorkbench(options: { root: string; dev?: boolean; la
   const access = createAccess({ launchMs: options.launchMs })
   const host = () => '127.0.0.1:' + (server.address() as { port: number })?.port
   const telemetry = createTelemetry()
-  const closeEditor = attachEditor(server, root, access, host, options.dev, telemetry.ingestSerial, telemetry.serialMonitor)
+  const closeEditor = attachEditor(server, root, access, host, options.dev, (folder, readings) => telemetry.ingest('serial', folder, readings), telemetry.serialMonitor)
+  const integrations = createIntegrations([
+    createViam({ ...options.viam, root, ingest: (folder, readings) => telemetry.ingest('viam', folder, readings) }),
+  ])
   let simulation: AbortController | null = null
   app.disable('x-powered-by')
   app.use((req, res, next) => {
@@ -78,7 +83,7 @@ export async function createWorkbench(options: { root: string; dev?: boolean; la
   app.post('/api/session/launch', (_, res) => res.json({ launch: access.launch() }))
   app.get('/api/themes/monkeytype',async(_,res)=>res.json(await monkeytypeThemes()))
   const live = liveSimulationRoutes(root,host,access)
-  app.use('/api', projectRoutes(root), platformioRoutes(root), telemetry.router, live.router)
+  app.use('/api', projectRoutes(root), platformioRoutes(root), telemetry.router, live.router, integrations.router)
   app.get('/api/project', async (req, res) => {
     res.json(await project(root, typeof req.query.folder === 'string' ? req.query.folder : '.'))
   })
@@ -130,6 +135,7 @@ export async function createWorkbench(options: { root: string; dev?: boolean; la
       live.close()
       closeEditor()
       access.close()
+      await integrations.close()
       await closeDev?.()
       server.closeAllConnections()
       if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))

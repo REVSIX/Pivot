@@ -1,9 +1,9 @@
 # Feature status
 
-This page covers Pivot 0.5.0.
+This page covers Pivot 0.6.0.
 
 - **Stable**: part of the normal workflow and meant for everyday use.
-- **New**: finished, but first released in 0.5.0 and less proven.
+- **New**: finished, but first released in 0.5.0 or 0.6.0 and less proven.
 - **Experimental**: works, with known gaps. It may change or lose data.
 - **Not built**: doesn't exist yet.
 
@@ -29,6 +29,7 @@ Pivot hasn't reached 1.0, so even stable features can change between releases.
 | MCAP export | Stable | All | Python environment |
 | PlatformIO build, upload, monitor | **New** | All | PlatformIO Core and a board |
 | Live serial plots | **New** | All | PlatformIO Core and a device |
+| [Viam robots](../guides/viam.md): live joints and logs, read-only | **New** | All | A Viam machine and API key |
 | Several windows at once | **New** | Windows app | None |
 | [`train.py` simulation worker](configuration.md#custom-simulation-worker) | **Experimental** | All | Python environment |
 
@@ -50,7 +51,8 @@ Coding agents that run in a terminal work in Pivot as they do in any other termi
 
 These ideas have been discussed. None of them exists in Pivot today. The [roadmap](../roadmap.md) proposes an order and target dates, which can change.
 
-- Viam, WPILib, ROS 2, Gazebo, and Onshape integrations
+- WPILib, ROS 2, Gazebo, and Onshape integrations
+- Moving, stopping, or installing code on a Viam robot, and saving a Viam key
 - AdvantageScope inside the Simulation view
 - A test runner for software-in-the-loop scenarios
 - Hardware-in-the-loop testing and simulation calibration
@@ -62,7 +64,7 @@ These ideas have been discussed. None of them exists in Pivot today. The [roadma
 
 ### Where the design is heading
 
-The intended direction is one shared set of services behind both the interface and any agent tools. **This diagram shows a goal, not the current architecture.** Of the integrations shown, only MuJoCo exists today, and it isn't a plugin.
+The intended direction is one shared set of services behind both the interface and any agent tools. **This diagram shows a goal, not the current architecture.** Of the integrations shown, MuJoCo and a read-only Viam view exist today. Only Viam uses the registry.
 
 ```mermaid
 flowchart TB

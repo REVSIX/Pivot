@@ -21,7 +21,7 @@ Node.js, Neovim, and the LazyVim plugins are included.
 Each release has a `.sha256` file beside the installer. In PowerShell, using your version's filename:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Pivot-0.5.0-windows-x64.msi
+Get-FileHash -Algorithm SHA256 .\Pivot-0.6.0-windows-x64.msi
 ```
 
 The hash should match the first value in the `.sha256` file. Letter case doesn't matter.

@@ -1,6 +1,6 @@
 # Pivot architecture
 
-This guide describes the code as of Pivot 0.5.0. For setup, conventions, and a map from changes to files, read [AGENTS.md](../../AGENTS.md) first.
+This guide describes the code as of Pivot 0.6.0. For setup, conventions, and a map from changes to files, read [AGENTS.md](../../AGENTS.md) first.
 
 | Page | Read it when you are working on |
 | --- | --- |
@@ -8,6 +8,7 @@ This guide describes the code as of Pivot 0.5.0. For setup, conventions, and a m
 | [Simulation and telemetry](simulation-and-telemetry.md) | MuJoCo runs, the viewer, signals, plots, export, serial devices |
 | [API reference](api.md) | HTTP routes, WebSocket messages, limits, access for scripts and agents |
 | [Workflows](workflows.md) | How one user action travels through the code |
+| [Integrations](integrations.md) | Adding a robotics tool, the Viam connection |
 | [Security and trust](security.md) | What Pivot protects against and what it doesn't |
 | [Testing and releases](testing-and-release.md) | Test suites, the MSI, the release workflow |
 
@@ -27,6 +28,7 @@ flowchart TB
   pty --> shell["Shell, script, or PlatformIO"]
   service --> mujoco["MuJoCo worker<br/>simulator/run.py"]
   service --> git["Git"]
+  service --> viam["Viam worker<br/>server/integrations/viam-worker.ts"]
   shell -->|"signals and viewer frames over HTTP"| service
 ```
 
@@ -67,6 +69,7 @@ Ignored local folders matter too. `.venv/` is Pivot's Python environment. `.pivo
 | `terminal.ts` | One PTY and its Neovim control channel | Forked by `editor.ts` |
 | `live-simulation.ts` | The active model session, previews, and the external viewer session | Simulation panel, Python adapters |
 | `telemetry.ts` | Signal history per project, export, terminal environment | Debug panel, SDK, `telem` |
+| `integrations/` | The integration registry; the Viam connection and its worker process | Viam dialog, Debug panel |
 | `platformio.ts`, `serial-telemetry.ts` | PlatformIO commands; parsing numbers from serial text | `editor.ts`, PlatformIO dialog |
 
 On the client, `main.ts` owns the current project, the editor, and terminals. `instrument.ts` owns the simulation view and playback. `debug.ts` owns plots and channel selection.
@@ -89,10 +92,10 @@ flowchart TB
   services --> api["API and MCP<br/>Agent workflows"]
 ```
 
-| Target layer | In 0.5.0 | Gap |
+| Target layer | In 0.6.0 | Gap |
 | --- | --- | --- |
-| Integrations | MuJoCo and PlatformIO are built in. | Viam, WPILib, and ROS 2 have no code yet. |
-| Integration registry | None. Commands are listed by hand in `palette()`, and each tool has its own discovery code. | No shared contract for detection, commands, or health. |
+| Integrations | MuJoCo and PlatformIO are built in. Viam is read-only. | WPILib and ROS 2 have no code yet. |
+| Integration registry | A small one in `server/integrations/`, with status and read-only operations. Viam is its only entry. | No shared contract for detection, setup checks, or confirmations. MuJoCo and PlatformIO don't use it. |
 | Run | Works through four separate paths: terminal scripts, model sessions, external viewers, and PlatformIO. | No shared run object or run ID. The client chooses the path. |
 | Deploy | PlatformIO upload. | No general deployment service. |
 | Record | An in-memory history per project, with CSV and MCAP export. | Repeated runs share one series. Nothing is saved automatically. |

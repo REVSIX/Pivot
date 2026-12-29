@@ -50,6 +50,7 @@ These are the names to search for. Some commands appear only when they apply: br
 | Run in Embedded Viewer with arguments | The same, with a JSON list of arguments |
 | Stop simulation and send Ctrl+C to terminal | Same as the **Stop** button |
 | Task · *name* | Run a [project task](../guides/terminals-and-tasks.md#project-tasks) |
+| Viam · Connect to a robot, Viam · Disconnect robot | Same as the **Viam** button |
 | New terminal, New WSL terminal | Open a shell |
 | Open existing terminal, Close terminal | Switch to or close a shell |
 

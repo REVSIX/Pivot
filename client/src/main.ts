@@ -1,5 +1,6 @@
 import './style.css'
 import './serial.css'
+import './viam.css'
 import {icon} from './icons.ts'
 import {api,bridge,button,choices,close,confirmAction,connect,content,dialog,el,fuzzy,message,modal,native,node,pref,promptText,query,readPref,report,run,token,type Action} from './ui.ts'
 import {initializeLayout,current,focusEditorLayout,layoutActions,modeActions,setMode,showShell,sidebar,type Mode} from './layout.ts'
@@ -8,11 +9,17 @@ import {Instrument} from './instrument.ts'
 import {Appearance} from './appearance.ts'
 import {Explorer} from './explorer.ts'
 import {openPlatformIO} from './platformio.ts'
+import {ViamView} from './viam.ts'
 import type {PlatformRun} from '../../shared/platformio.ts'
 import type {Project} from './model.ts'
 import type {Session} from './editor.ts'
 const isPython=(file:string)=>/\.py$/i.test(file)
 const instrument=new Instrument()
+const viam=new ViamView({
+ changed:connection=>instrument.debug.robot(connection),
+ log:entry=>instrument.debug.robotLog(entry),
+ view:()=>{if(current!=='split')setMode('debug');instrument.debug.show('traces')},
+})
 type WorkbenchEditor=Pick<Session,'focus'|'theme'|'close'|'moved'|'runFile'>&{
  open:(file:string)=>void|Promise<void>;hasDraft?:()=>boolean
 }
@@ -237,6 +244,7 @@ async function loadProject(folder:string){
  explorer=new Explorer(next,f=>run(()=>openExplorerFile(f)),switchProject,id=>run(()=>newShell({task:id})),(from,to)=>{if(gen===epoch)fileMoved(from,to)},f=>run(()=>openFile(f)))
  await Promise.all([explorer.refresh(),instrument.setProject(next)])
  if(gen!==epoch)return
+ viam.setProject(folder)
  selected=readPref('file.'+folder,'')
  if(selected){try{await api('file?'+new URLSearchParams({folder,path:selected}))}catch{selected=''}}
  if(gen!==epoch)return
@@ -309,6 +317,8 @@ function palette(){
   {label:'PlatformIO · Build, upload and monitor',do:()=>showPlatformIO()},
   {label:'Serial Monitor',do:()=>showPlatformIO(true)},
   {label:'View serial telemetry',do:showSerial},
+  {label:'Viam · Connect to a robot',do:()=>viam.open()},
+  {label:'Viam · Disconnect robot',do:()=>viam.disconnect()},
   {label:'Close terminal',do:closeShell},
   {label:'Focus LazyVim fullscreen',do:focusEditor},
   {label:'Open existing terminal',do:focusTerminal},
