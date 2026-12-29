@@ -102,6 +102,8 @@ async function passiveGit(cwd: string, args: string[]) {
   return git(cwd, [...overrides, ...args])
 }
 type Change = { path: string; index: string; worktree: string }
+// Untracked files ("??") never block a switch or pull by themselves; Git checks them.
+const hasTrackedChanges = (changes: Change[]) => changes.some((change) => change.index !== '?')
 export async function gitState(cwd: string, detail = true) {
   const empty = {
     available: false,
@@ -225,7 +227,7 @@ export async function gitAction(cwd: string, req: Record<string, unknown>) {
       )
         throw new Fault('Invalid branch name.')
       await git(cwd, ['check-ref-format', '--branch', branch])
-      if (req.action === 'checkout' && state.changes.length)
+      if (req.action === 'checkout' && hasTrackedChanges(state.changes))
         throw new Fault('Commit or stash your changes before switching branches.', 409)
       args = req.action === 'checkout' ? ['switch', '--no-guess', branch] : ['switch', '-c', branch]
       break
@@ -235,7 +237,8 @@ export async function gitAction(cwd: string, req: Record<string, unknown>) {
       network = true
       break
     case 'pull':
-      if (state.changes.length) throw new Fault('Commit or stash your changes before pulling.', 409)
+      if (hasTrackedChanges(state.changes))
+        throw new Fault('Commit or stash your changes before pulling.', 409)
       args = ['pull', '--ff-only', '--no-rebase', '--no-recurse-submodules']
       network = true
       break
@@ -263,7 +266,12 @@ export async function gitAction(cwd: string, req: Record<string, unknown>) {
     default:
       throw new Fault('Unknown Git action.')
   }
-  const result = await git(cwd, args, { network })
+  const result = await git(cwd, args, { network }).catch((error: unknown) => {
+    // Git refuses when an untracked file is in the way; keep its message, which names the files.
+    if (error instanceof Fault && /untracked working tree files would be overwritten/.test(error.message))
+      throw new Fault(error.message, 409)
+    throw error
+  })
   return {
     output:
       (result.stdout + result.stderr).replace(/(https?:\/\/)[^\s/@]+@/gi, '$1[redacted]@').trim() ||

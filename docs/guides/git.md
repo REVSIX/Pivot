@@ -26,7 +26,7 @@ A commit includes everything that's staged, including files you staged in anothe
 
 Click the branch name in the title bar to create or switch branches, fetch, pull, or push.
 
-- Commit or stash your changes before you switch branches or pull. Pivot won't do either while the panel lists any change, including new files Git isn't tracking yet.
+- Commit or stash your changes before you switch branches or pull. Pivot won't do either while the panel lists a modified, staged, or conflicted file. New files Git isn't tracking don't block them. If Git would overwrite one of those files, Pivot shows Git's message with the file names and leaves the file unchanged.
 - Pull only fast-forwards. If your branch and the remote have both changed, Pivot shows Git's error, and you finish the job in a terminal.
 - Push never forces.
 
