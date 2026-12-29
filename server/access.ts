@@ -9,6 +9,8 @@ export interface Grant {
   folder?: string
   /** The embedded run that the user started this producer for. */
   run?: string
+  /** Secondary controller processes may publish telemetry, not viewer frames. */
+  viewer?: boolean
   revoked: boolean
 }
 export interface Producer { token: string; grant: Grant; revoke: () => void }
@@ -97,8 +99,8 @@ export function createAccess(options: { launchMs?: number } = {}) {
       return issue({ scope: 'workspace', revoked: false })
     },
     /** Access for one program that Pivot starts. The caller revokes it when the program ends. */
-    producer(folder: string, run?: string): Producer {
-      const grant: Grant = { scope: 'telemetry', folder, run, revoked: false }
+    producer(folder: string, run?: string, viewer = true): Producer {
+      const grant: Grant = { scope: 'telemetry', folder, run, viewer, revoked: false }
       const token = issue(grant)
       return {
         token,
