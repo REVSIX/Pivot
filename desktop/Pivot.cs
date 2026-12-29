@@ -248,6 +248,13 @@ namespace PivotDesktop {
                 RedirectStandardError=true,RedirectStandardInput=true
             };
             process.StartInfo.EnvironmentVariables["PIVOT_DEMO_DIR"]=demo;
+            // A program that was already open when the user saved the Viam key can start Pivot without it.
+            var viam=new[]{"VIAM_API_KEY_ID","VIAM_API_KEY"};
+            if(viam.Any(name=>String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))))
+                foreach(var name in viam) {
+                    var saved=Environment.GetEnvironmentVariable(name,EnvironmentVariableTarget.User);
+                    if(!String.IsNullOrWhiteSpace(saved)) process.StartInfo.EnvironmentVariables[name]=saved;
+                }
             process.OutputDataReceived+=(s,e)=>{
                 if(e.Data==null || !e.Data.StartsWith("PIVOT_READY")) return;
                 // The line carries a secret, so never put it in a message or a file.

@@ -162,7 +162,10 @@ export class ViamView {
     controls.append(submit)
     if (this.signedIn) controls.append(button('Back', () => this.robots(), 'plain-action'))
     form.append(node('p', 'In Viam, open your machine’s Connect tab to find a key and the machine address. Pivot keeps the key in memory until it closes, and never writes it to a file or a log.', 'hint'),
-      node('p', 'To skip this step, set VIAM_API_KEY_ID and VIAM_API_KEY as environment variables for your account, then restart Pivot.', 'hint'),
+      node('p', this.keySource === 'environment'
+        ? 'Pivot is using the key from your environment variables, so leave both key boxes empty.'
+        : this.keyProblem || this.signedIn ? 'Pivot reads VIAM_API_KEY_ID and VIAM_API_KEY from your environment variables when it starts.'
+        : 'Pivot found no key in your environment variables. To skip this step next time, set VIAM_API_KEY_ID and VIAM_API_KEY for your account, then restart Pivot.', 'hint'),
       fields, address.wrapper, status, controls)
     panel.append(form)
     form.onsubmit = async event => {
