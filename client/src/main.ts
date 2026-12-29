@@ -1,3 +1,4 @@
+import { planFileRun, selectedController } from './file-run.ts'
 import './style.css'
 import './serial.css'
 import './viam.css'
@@ -35,7 +36,7 @@ function activeProfile():EditorProfile{
 }
 let project:Project|undefined,explorer:Explorer|undefined,editor:WorkbenchEditor|undefined
 let selected='',epoch=0,refreshTimer=0,editorLoading=false,shellSequence=0,activeShell=0
-type Shell={id:number;label:string;host:HTMLElement;session?:Session;ended:boolean;runFile?:string;embedded?:string;platform?:PlatformRun;finished?:Promise<void>}
+type Shell={id:number;label:string;host:HTMLElement;session?:Session;ended:boolean;runFile?:string;embedded?:string;controller?:boolean;platform?:PlatformRun;finished?:Promise<void>}
 const shells:Shell[]=[]
 let editorThemeTimer=0
 let refreshPaletteCatalog=()=>{}
@@ -49,8 +50,8 @@ const appearance=new Appearance((colors,preview)=>{
 })
 function shellTabs(){const bar=el('shell-tabs');bar.replaceChildren();for(const sh of shells){const b=button(sh.label,()=>activateShell(sh.id),sh.id===activeShell?'active':'');bar.append(b);sh.host.hidden=sh.id!==activeShell};if(!shells.length){const note=node('div','','shell-placeholder');note.append(button('Open terminal',()=>newShell(),'plain-action'));el('shell-hosts').replaceChildren(note)}el<HTMLButtonElement>('close-shell').disabled=!shells.length}
 function activateShell(id:number){activeShell=id;shellTabs();shells.find(x=>x.id===id)?.session?.focus()}
-async function newShell({task,shell='native',focus=true,runFile,embedded,args,platform}:{
- task?:string;shell?:'native'|'wsl';focus?:boolean;runFile?:string;embedded?:string;args?:string;platform?:PlatformRun
+async function newShell({task,shell='native',focus=true,runFile,embedded,controller,args,platform}:{
+ task?:string;shell?:'native'|'wsl';focus?:boolean;runFile?:string;embedded?:string;controller?:boolean;args?:string;platform?:PlatformRun
 }={}){
  if(!project)return
  const gen=epoch,folder=project.folder,{launch}=await import('./editor.ts');if(gen!==epoch)return
@@ -61,14 +62,14 @@ async function newShell({task,shell='native',focus=true,runFile,embedded,args,pl
  if(focus)showShell()
  const id=++shellSequence,host=node('div','','shell-instance'),screen=node('div','','shell-screen')
  const label=platform?(`PlatformIO ${platform.pio}`+(platform.environment?' · '+platform.environment:'')):
-  runFile?'Run · '+runFile.split('/').at(-1):task?task.split(':').at(-1)!:shell==='wsl'?'WSL':'Shell '+id
+  runFile?(controller?'Controller · ':'Run · ')+runFile.split('/').at(-1):task?task.split(':').at(-1)!:shell==='wsl'?'WSL':'Shell '+id
  host.append(screen)
  el('shell-hosts').querySelector('.shell-placeholder')?.remove();el('shell-hosts').append(host)
  let finish:()=>void=()=>{}
  const finished=platform?new Promise<void>(resolve=>{finish=resolve}):undefined
- const sh:Shell={id,label,host,ended:false,runFile,embedded,platform,finished};shells.push(sh);activeShell=id;shellTabs()
+ const sh:Shell={id,label,host,ended:false,runFile,embedded,controller,platform,finished};shells.push(sh);activeShell=id;shellTabs()
  if(platform)platformChanged()
- sh.session=launch(screen,token,folder,'terminal',{shell,task,runFile,embedded,args,...platform},(reason,code)=>{
+ sh.session=launch(screen,token,folder,'terminal',{shell,task,runFile,embedded,controller:controller?'1':undefined,args,...platform},(reason,code)=>{
   sh.ended=true
   finish()
   host.append(node('p',reason,'shell-exit'))
@@ -166,21 +167,25 @@ let readingRunFile=false
 async function runCurrentFile(embeddedArgs?:string[]){
  const session=editor
  if(!session){message('Open a file in the editor first.');return}
- const running=shells.find(shell=>shell.runFile&&!shell.ended)
- if(running){if(current==='code'||current==='split'){showShell();activateShell(running.id)}message('A file run is already active.');return}
  if(readingRunFile)return
  readingRunFile=true
  try{
   const runFile=await session.runFile()
   if(editor!==session)return
   if(embeddedArgs&&!isPython(runFile)){message('Open a Python script to run in the embedded viewer.');return}
+  const decision=planFileRun(shells,runFile,embeddedArgs!==undefined)
+  if(decision.kind==='duplicate'){showShell();activateShell(decision.id);message('This file is already running.');return}
+  if(decision.kind==='blocked'){message('The first file run owns the viewer. Stop it before opening another embedded viewer.');return}
   await newShell({
    runFile,focus:current==='code'||current==='split',
-   ...(isPython(runFile)?{embedded:crypto.randomUUID(),args:JSON.stringify(embeddedArgs??[])}:{}),
+   controller:decision.kind==='controller',
+   ...(decision.kind==='first'&&isPython(runFile)?{embedded:crypto.randomUUID(),args:JSON.stringify(embeddedArgs??[])}:{}),
   })
  }finally{readingRunFile=false}
 }
 async function stopRun(){
+ const controller=selectedController(shells,activeShell)
+ if(controller){if(!controller.ended&&controller.session)controller.session.interrupt();else message('The selected controller is not running.');return}
  const terminal=shells.find(shell=>shell.embedded&&!shell.ended)
   ??shells.find(shell=>shell.id===activeShell&&!shell.ended)
  const simulation=instrument.stop()
