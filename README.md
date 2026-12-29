@@ -69,7 +69,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:4317`. The editor and live simulation need [two more setup steps](docs/getting-started/install.md#run-from-source).
+Open the link it prints, which works once. The editor and live simulation need [two more setup steps](docs/getting-started/install.md#run-from-source).
 
 Pivot runs project code with your user account's permissions, so open folders you trust.
 

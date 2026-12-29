@@ -24,8 +24,12 @@ workbench.server.on('error', (err) => {
   console.error(err.message)
   process.exit(1)
 })
+// The secret stays in the fragment, which browsers never send to a server.
 workbench.server.listen(port, '127.0.0.1', () =>
-  console.log('Pivot is ready at http://127.0.0.1:' + port),
+  console.log(
+    'Pivot is ready. Open this link within 10 minutes. It works once:\n' +
+      'http://127.0.0.1:' + port + '/#launch=' + workbench.access.launch(),
+  ),
 )
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, () => void workbench.close())
