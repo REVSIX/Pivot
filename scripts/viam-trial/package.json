@@ -1,0 +1,14 @@
+{
+  "name": "pivot-viam-sdk-trial",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "dependencies": {
+    "@viamrobotics/sdk": "0.81.1",
+    "@connectrpc/connect-node": "1.7.0",
+    "node-datachannel": "0.33.7"
+  }
+}
