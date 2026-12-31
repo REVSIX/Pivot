@@ -12,6 +12,7 @@ from threading import Condition, RLock, Thread
 sys.path.insert(0, os.environ["PIVOT_SIMULATOR_DIR"])
 from run import metadata, sample
 import mujoco as mj
+import numpy as np
 import ide_telem
 
 
@@ -66,6 +67,7 @@ class PivotViewer:
         self._closing = False
         self._epoch = 0
         self._sampled_time = float(data.time)
+        self._posed = None
         self._scalar_joints = [
             i for i in range(model.njnt)
             if model.jnt_type[i] in (mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE)
@@ -91,8 +93,22 @@ class PivotViewer:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=.35) as res:
             return json.load(res)
 
+    def _pose_data(self):
+        # MuJoCo leaves every pose at zero until the script calls mj_forward or mj_step.
+        # Compute it on a copy then, because the script may depend on its own values.
+        if self.data.xquat[1:].any() or self.data.site_xmat.any():
+            self._posed = None
+            return self.data
+        if self._posed is None:
+            self._posed = mj.MjData(self.model)
+        state = np.empty(mj.mj_stateSize(self.model, mj.mjtState.mjSTATE_INTEGRATION))
+        mj.mj_getState(self.model, self.data, state, mj.mjtState.mjSTATE_INTEGRATION)
+        mj.mj_setState(self.model, self._posed, state, mj.mjtState.mjSTATE_INTEGRATION)
+        mj.mj_forward(self.model, self._posed)
+        return self._posed
+
     def _frame(self):
-        frame = sample(self.model, self.data)
+        frame = sample(self.model, self._pose_data())
         frame["q"] = [frame["q"][self.model.jnt_qposadr[i]] for i in self._scalar_joints]
         frame["v"] = [frame["v"][self.model.jnt_dofadr[i]] for i in self._scalar_joints]
         return frame

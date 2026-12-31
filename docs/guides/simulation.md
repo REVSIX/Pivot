@@ -37,7 +37,6 @@ Pivot names the element or attribute it couldn't accept. If your model needs mor
 Open the script and press **Run file**. If it calls MuJoCo's standard `mujoco.viewer.launch_passive()`, the simulation appears inside Pivot instead of in a separate window. You don't need to change your code.
 
 ```python
-mujoco.mj_forward(model, data)
 with mujoco.viewer.launch_passive(model, data) as viewer:
     while viewer.is_running():
         # read sensors, compute control, write data.ctrl
@@ -47,7 +46,6 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 
 A few things to know:
 
-- **Call `mj_forward` before opening the viewer.** Pivot frames the camera on the first pose it receives. Without this call that pose is empty, and the robot can end up out of view.
 - **Pace your loop.** MuJoCo runs as fast as it can. Sleep between steps if you want to watch in real time, as the [tutorial](../tutorials/first-controller.md) does.
 - **Pause freezes the picture, not your script.** The physics keeps running. Use **Stop** to end it.
 - **Call `viewer.sync()` whenever you have a new pose.** A background heartbeat keeps the session alive even while your script trains or holds the viewer lock. If contact is lost, Pivot shows **Stale**; the script keeps running and only the latest pending frame is retained. An explicit Stop reaches the viewer when the service is reachable. If the service is unavailable or restarted with a new session token, stop the script directly in its terminal.
