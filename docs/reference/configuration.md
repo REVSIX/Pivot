@@ -33,7 +33,7 @@ Set these before you start Pivot. Changing one in a Pivot terminal doesn't affec
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `PIVOT_PYTHON` | Full path of the Python to use | Pivot's own environment, then `python` on `PATH` |
+| `PIVOT_PYTHON` | Full path of the Python to use | Pivot's own environment, then `python` and `python3` on `PATH` (Python 3.10 or newer) |
 | `PIVOT_NVIM` | Full path of Neovim | The bundled copy, then `nvim` on `PATH` |
 | `VIAM_API_KEY_ID`, `VIAM_API_KEY` | [Viam key](../guides/viam.md#skip-pasting-the-key). Set both | You paste the key |
 | `PIVOT_PLATFORMIO` | Full path of `pio` | PlatformIO's own folder, then `PATH` |

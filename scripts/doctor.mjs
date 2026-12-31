@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { base, editorHome, nvimPath, pythonPath, executable } from './runtime.mjs'
+import { base, editorHome, nvimPath, choosePython, executable } from './runtime.mjs'
 function version(bin, args) {
   if (!bin) return 'missing'
   const result = spawnSync(bin, args, { encoding: 'utf8', timeout: 10000 })
@@ -20,9 +20,12 @@ try {
 } catch {
   console.log('Terminal    node-pty unavailable; see README')
 }
+const python = choosePython()
+console.log('Python     ', python.path ? `${python.path} (${python.source})` : 'missing')
+for (const item of python.skipped) console.log('  skipped  ', item.path, '-', item.why)
 console.log(
   'MuJoCo     ',
-  version(pythonPath(), ['-I', '-c', 'import mujoco; print(mujoco.__version__)']),
+  version(python.path, ['-I', '-c', 'import mujoco; print(mujoco.__version__)']),
 )
 console.log(
   'lazygit    ',
@@ -33,5 +36,5 @@ console.log(
 )
 console.log(
   'MCAP CLI   ',
-  version(pythonPath(), ['-I', '-c', 'import mcap; print(mcap.__version__)']),
+  version(python.path, ['-I', '-c', 'import mcap; print(mcap.__version__)']),
 )
