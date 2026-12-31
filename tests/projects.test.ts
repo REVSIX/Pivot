@@ -131,3 +131,91 @@ test('explorer, Git operation lifecycle, clone and task detection work on a real
   await get('diff?folder=robot&path=controller.py')
   await assert.rejects(readFile(path.join(dir, 'FILTER_EXECUTED')), {code:'ENOENT'})
 })
+
+test('untracked files do not block switching or pulling, but Git refuses when one would be overwritten', async (t) => {
+  const scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pivot-untracked-')))
+  t.after(() => rm(scratch, { recursive: true, force: true }))
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true })
+  const dir = path.join(scratch, 'robot')
+  const bare = path.join(scratch, 'upstream.git')
+  const peer = path.join(scratch, 'peer')
+  await mkdir(dir)
+  git(dir, 'init', '-q', '-b', 'main')
+  git(dir, 'config', 'user.name', 'Pivot Test')
+  git(dir, 'config', 'user.email', 'pivot@localhost')
+  await writeFile(path.join(dir, 'controller.py'), 'print(1)\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-qm', 'Initial controller')
+  git(dir, 'switch', '-q', '-c', 'feature')
+  await writeFile(path.join(dir, 'feature.txt'), 'feature\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-qm', 'Add feature')
+  git(dir, 'switch', '-q', 'main')
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare])
+  git(dir, 'remote', 'add', 'origin', bare)
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  const app = express()
+  app.use(express.json())
+  app.use('/api', projectRoutes(scratch))
+  app.use(((err, _req, res, _next) =>
+    res.status(err.status || 500).json({ error: err.message })) as express.ErrorRequestHandler)
+  const server = createServer(app)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/'
+  async function post(body: object, status = 200) {
+    const r = await fetch(url + 'git', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder: 'robot', ...body }),
+    })
+    const response = await r.json()
+    assert.equal(r.status, status, JSON.stringify(response))
+    return response
+  }
+  const branchOf = async () => (await (await fetch(url + 'git?folder=robot')).json()).branch
+
+  // Switching with an unrelated untracked file keeps the file in place.
+  await writeFile(path.join(dir, 'notes.log'), 'keep me\n')
+  await post({ action: 'checkout', branch: 'feature' })
+  assert.equal(await branchOf(), 'feature')
+  assert.equal(await readFile(path.join(dir, 'notes.log'), 'utf8'), 'keep me\n')
+  await post({ action: 'checkout', branch: 'main' })
+
+  // A branch that tracks the same path makes Git refuse; the message names the file.
+  git(dir, 'switch', '-q', '-c', 'clash')
+  await writeFile(path.join(dir, 'clash.txt'), 'tracked\n')
+  git(dir, 'add', 'clash.txt')
+  git(dir, 'commit', '-qm', 'Add clash')
+  git(dir, 'switch', '-q', 'main')
+  await writeFile(path.join(dir, 'clash.txt'), 'local draft\n')
+  const refused = await post({ action: 'checkout', branch: 'clash' }, 409)
+  assert.match(refused.error, /clash\.txt/)
+  assert.equal(await readFile(path.join(dir, 'clash.txt'), 'utf8'), 'local draft\n')
+  assert.equal(await branchOf(), 'main')
+  await rm(path.join(dir, 'clash.txt'))
+
+  // Pulling with an unrelated untracked file succeeds and keeps the file.
+  execFileSync('git', ['clone', '-q', bare, peer])
+  git(peer, 'config', 'user.name', 'Pivot Test')
+  git(peer, 'config', 'user.email', 'pivot@localhost')
+  await writeFile(path.join(peer, 'remote.txt'), 'remote\n')
+  git(peer, 'add', '.')
+  git(peer, 'commit', '-qm', 'Remote change')
+  git(peer, 'push', '-q', 'origin', 'main')
+  await post({ action: 'pull' })
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), git(bare, 'rev-parse', 'main').trim())
+  assert.equal(await readFile(path.join(dir, 'notes.log'), 'utf8'), 'keep me\n')
+
+  // Pulling when the upstream adds the same path makes Git refuse; the file is unchanged.
+  await writeFile(path.join(peer, 'report.txt'), 'upstream\n')
+  git(peer, 'add', '.')
+  git(peer, 'commit', '-qm', 'Upstream report')
+  git(peer, 'push', '-q', 'origin', 'main')
+  await writeFile(path.join(dir, 'report.txt'), 'local draft\n')
+  const pullRefused = await post({ action: 'pull' }, 409)
+  assert.match(pullRefused.error, /report\.txt/)
+  assert.equal(await readFile(path.join(dir, 'report.txt'), 'utf8'), 'local draft\n')
+})
